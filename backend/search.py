@@ -15,10 +15,25 @@ WORD_RE = re.compile(r"[a-zа-я0-9]+")
 STOPWORDS = {"для", "и", "на", "в", "по", "с", "the", "for", "of"}
 ALIASES = {
     "антивирь": "антивирус",
+    "защита от вирусов": "антивирус",
     "астра линукс": "astra linux",
+    "астра": "astra linux",
+    "astralinux": "astra linux",
     "винда": "windows",
     "крипто про": "криптопро",
+    "cryptopro csp": "криптопро csp",
     "микрософт офис": "microsoft office",
+    "офис для дома и бизнеса": "microsoft office для дома и бизнеса",
+    "касперский малый офис": "kaspersky small office security",
+    "kaspersky small office": "kaspersky small office",
+    "энидеск": "anydesk",
+    "анидеск": "anydesk",
+    "any desk": "anydesk",
+    "кибербэкап": "кибер бэкап",
+    "mts link": "мтс линк",
+    "макспатрол": "maxpatrol",
+    "серваки": "сервер",
+    "серверное железо": "сервер",
     "мдаемон": "mdaemon",
     "макс патрол": "maxpatrol",
     "сканер вс": "сканер вс",
@@ -28,8 +43,25 @@ EXACT_ALIASES = {
     "мтс": "мтс линк",
     "офис": "microsoft office",
     "max patrol": "maxpatrol",
+    "office 365": "microsoft 365",
+    "microsoft office 365": "microsoft 365",
+    "server": "сервер",
 }
-PREFIX_ALIASES = {"аст": "astra", "астр": "astra", "астра": "astra"}
+PREFIX_ALIASES = {"аст": "astra linux", "астр": "astra linux"}
+RETRIEVAL_TERMS = {
+    "server_hardware": ["сервер"],
+    "server_software": ["сервер"],
+    "astra_linux": ["astra", "linux"],
+    "scanner_vs": ["сканер", "вс"],
+    "maxpatrol": ["maxpatrol"],
+    "anydesk": ["anydesk"],
+    "mts_link": ["мтс", "линк"],
+    "cryptopro_csp": ["криптопро", "csp"],
+    "cyber_backup": ["кибер", "бэкап"],
+    "small_office_security": ["kaspersky", "small", "office", "security"],
+    "office": ["microsoft", "office"],
+    "microsoft_365": ["microsoft", "365"],
+}
 
 BACKUP_SOURCE = (
     "https://docs.cyberprotect.ru/ru-RU/CyberBackup/19.0/user/"
@@ -67,10 +99,22 @@ CURATED_ALTERNATIVES = {
         ("Программы и лицензии Microsoft Corporation", "Microsoft Office для дома 2024%", "Full", "Бессрочный офисный пакет для одного ПК; не семейная подписка", "alternative"),
         ("Программы и лицензии Microsoft Corporation", "Microsoft Office для дома и бизнеса 2024%", "Full", "Бессрочный офисный пакет для одного ПК; условия отличаются", "alternative"),
     ),
+    "microsoft_365": (
+        ("MobiSystems", "MobiSystems OfficeSuite Family%", "Подписка", "Другой семейный офисный пакет; сравните состав подписки", "alternative"),
+        ("MobiSystems", "MobiSystems OfficeSuite Personal%", "Подписка", "Другой персональный офисный пакет; сравните состав подписки", "alternative"),
+    ),
     "cryptopro_csp": (
         ("SignalCOM", "SignalCOM Signal-COM CSP%", "Полная версия", "Другой криптопровайдер; совместимость с вашим ПО требует проверки", "alternative"),
         ("КриптоПро", "КриптоПро JCP 2.0%", "Полная версия", "Смежный криптографический продукт для Java; не замена CSP", "adjacent"),
         ("КриптоПро", "Лицензия на право использования ПО КриптоПро TSP Client%", "Полная версия", "Смежный продукт для сервисов времени; не замена CSP", "adjacent"),
+    ),
+    "mts_link": (
+        ("СКБ Контур", "СКБ Контур Контур.Толк%", "Полная версия", "Другая платформа видеовстреч; сравните число участников и условия", "alternative"),
+    ),
+    "maxpatrol": (
+        ("«Лаборатория Касперского»", "Kaspersky Endpoint Security Cloud%", "Полная версия", "Другой продукт защиты конечных точек; сравните функции и модель лицензии", "alternative"),
+        ("PRO32", "PRO32 Endpoint Security Standard%", "Полная версия", "Другой продукт защиты конечных точек; сравните функции и число узлов", "alternative"),
+        ("PRO32", "PRO32 Endpoint Security Advanced%", "Полная версия", "Другой продукт защиты конечных точек; сравните функции и число узлов", "alternative"),
     ),
 }
 CATALOG_EXAMPLES = (
@@ -102,7 +146,7 @@ def classify_intent(original: str, normalized: str) -> str:
     text = normalize(original)
     if "серверное по" in text or "софт для сервера" in text:
         return "server_software"
-    if re.search(r"\bсервер(?:а|ы|ов)?\b", text) and not any(
+    if (re.search(r"\bсервер(?:а|ы|ов)?\b", text) or normalized == "сервер") and not any(
         brand in normalized for brand in ("astra", "windows", "microsoft", "linux")
     ):
         return "server_hardware"
@@ -112,16 +156,26 @@ def classify_intent(original: str, normalized: str) -> str:
         return "cryptopro_csp"
     if "кибер бэкап" in normalized:
         return "cyber_backup"
-    if "kaspersky small office security" in normalized:
+    if "сканер вс" in normalized:
+        return "scanner_vs"
+    if "maxpatrol" in normalized:
+        return "maxpatrol"
+    if "мтс линк" in normalized:
+        return "mts_link"
+    if "anydesk" in normalized:
+        return "anydesk"
+    if "kaspersky small office" in normalized:
         return "small_office_security"
     if "антивирус" in normalized:
         if "дома" in normalized or "домашн" in normalized:
             return "antivirus_home"
         return "antivirus_business"
-    if "microsoft office" in normalized:
-        return "office"
     if normalized == "microsoft 365 family":
         return "microsoft_365_family"
+    if "microsoft 365" in normalized:
+        return "microsoft_365"
+    if "microsoft office" in normalized:
+        return "office"
     return "general"
 
 
@@ -162,6 +216,11 @@ def buyer_guidance(intent: str, matched_count: int) -> dict:
             "message": "Показываем домашние лицензии. Для компании нужны другие условия использования.",
             "actions": [{"label": "Для организации", "query": "антивирус для организации"}],
         }
+    if intent == "maxpatrol":
+        return {
+            "message": "В этом снимке фида MaxPatrol представлен продлениями. Для первой покупки уточните доступность новой лицензии.",
+            "actions": [],
+        }
     return {"message": "", "actions": []}
 
 
@@ -199,8 +258,8 @@ class SearchEngine:
             filters = " AND o.root_category = ? AND o.name NOT LIKE 'Рабочая станция%'"
             values.append("Серверы и опции")
         elif intent == "server_software":
-            filters = " AND o.product_type = ?"
-            values.append("софт")
+            filters = " AND o.category = ?"
+            values.append("Серверное ПО")
         elif intent in {"antivirus_business", "antivirus_home"}:
             filters = (
                 " AND o.category = ? AND o.license_type NOT IN "
@@ -250,8 +309,11 @@ class SearchEngine:
                 score += 40
             if "группа астра" in vendor and "astra linux" in name:
                 score += 10
-        elif intent == "office" and row["root_category"] == "Офисные программы":
-            score += 25
+        elif intent == "office":
+            if row["root_category"] == "Офисные программы":
+                score += 25
+            if ("business" in query or "бизнес" in query) and "бизнеса" in name:
+                score += 50
         elif intent == "microsoft_365_family":
             if "family" in name or "семьи" in name:
                 score += 55
@@ -298,6 +360,8 @@ class SearchEngine:
             return "группа астра" in vendor and "astra linux" in name
         if intent == "microsoft_365_family":
             return "microsoft" in vendor and ("family" in name or "семьи" in name)
+        if intent == "microsoft_365":
+            return "microsoft" in vendor and name.startswith("microsoft 365")
         if intent == "office":
             return (
                 row["category"] == "Офисные пакеты программ Microsoft Office"
@@ -305,6 +369,14 @@ class SearchEngine:
             )
         if intent == "cryptopro_csp":
             return "криптопро" in vendor and name.startswith("криптопро csp 5")
+        if intent == "scanner_vs":
+            return "эшелон" in vendor and "сканер вс" in name
+        if intent == "maxpatrol":
+            return "positive technologies" in vendor and "maxpatrol" in name
+        if intent == "mts_link":
+            return row["vendor"] == "МТС Линк"
+        if intent == "anydesk":
+            return row["vendor"] == "AnyDesk" and name.startswith("anydesk")
         if intent == "cyber_backup":
             return "киберпротект" in vendor and "кибер бэкап" in name
         if intent == "small_office_security":
@@ -345,15 +417,88 @@ class SearchEngine:
             "category": row["category"],
             "picture": row["picture"],
             "variant_count": variants,
+            "license_type": row["license_type"],
+            "duration": row["duration"],
+            "purpose": row["purpose"],
+            "certification": row["certification"],
             "match_type": match_type,
             "reason": reason,
         }
+
+    @staticmethod
+    def _direct_skus(db: sqlite3.Connection, first: sqlite3.Row, intent: str) -> list[sqlite3.Row]:
+        """Offer distinct, purchaseable SKUs of the exact product before other brands."""
+        chosen: list[sqlite3.Row] = []
+        seen_ids: set[int] = set()
+        seen_titles: set[str] = set()
+
+        def add(row: sqlite3.Row | None, distinct_title: bool = True) -> None:
+            if not row or row["id"] in seen_ids:
+                return
+            if distinct_title and row["name"] in seen_titles:
+                return
+            chosen.append(row)
+            seen_ids.add(row["id"])
+            seen_titles.add(row["name"])
+
+        if intent == "astra_linux":
+            # Same OS release and certification, different deployment purposes.
+            for purpose in (
+                "Сервер с 2 сокетами", "Рабочая станция",
+                "Виртуальный сервер", "Сервер с 2 сокетами + ВМ",
+            ):
+                row = db.execute(
+                    "SELECT * FROM offers WHERE product_key = ? "
+                    "AND license_type = 'Полная версия' "
+                    "AND organization_type = 'Коммерческая' "
+                    "AND architecture = 'x86-64' AND certification = 'ФСТЭК' "
+                    "AND name LIKE 'Astra Linux Special Edition 1.8%' "
+                    "AND purpose = ? ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, id LIMIT 1",
+                    (first["product_key"], purpose, first["id"]),
+                ).fetchone()
+                add(row, distinct_title=False)
+        elif intent == "scanner_vs":
+            rows = db.execute(
+                "SELECT * FROM offers WHERE product_key = ? "
+                "AND license_type = 'Полная версия' "
+                "AND name LIKE 'НПО «Эшелон» СКАНЕР-ВС 7, Основная лицензия Enterprise%' "
+                "ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, id LIMIT 24",
+                (first["product_key"], first["id"]),
+            )
+            for row in rows:
+                add(row)
+                if len(chosen) == 4:
+                    break
+        elif intent == "anydesk":
+            for tier in ("Solo", "Standard", "Advanced"):
+                add(db.execute(
+                    "SELECT * FROM offers WHERE product_key = ? "
+                    "AND license_type = 'Полная версия' "
+                    "AND name = ? LIMIT 1",
+                    (first["product_key"], f"AnyDesk (лицензия на 1 год), {tier}"),
+                ).fetchone())
+        elif intent == "cryptopro_csp":
+            for pattern in (
+                "КриптоПро CSP 5.0: серверная лицензия%",
+                "КриптоПро CSP 5.0: годовая лицензия%",
+                "КриптоПро CSP (бессрочная лицензия СКЗИ КриптоПро CSP 5.0)%",
+                "КриптоПро CSP для Astra Linux SE, Лицензия%",
+            ):
+                add(db.execute(
+                    "SELECT * FROM offers WHERE product_key = ? "
+                    "AND license_type = 'Полная версия' AND name LIKE ? "
+                    "ORDER BY id LIMIT 1",
+                    (first["product_key"], pattern),
+                ).fetchone())
+        return chosen[:4]
 
     def search(self, raw_query: str, limit: int = 4) -> dict:
         limit = max(4, min(limit, 24))
         understood = understood_query(raw_query)
         intent = classify_intent(raw_query, understood)
         terms = search_terms(understood)
+        if intent in RETRIEVAL_TERMS:
+            terms = RETRIEVAL_TERMS[intent].copy()
         if intent in {"antivirus_business", "antivirus_home"}:
             terms = [
                 term for term in terms
@@ -416,6 +561,11 @@ class SearchEngine:
             )
             if len(unique) < limit:
                 add_rows(primary=True, max_per_vendor=limit)
+            if unique and intent in {"astra_linux", "scanner_vs", "anydesk", "cryptopro_csp"}:
+                exact_skus = self._direct_skus(db, unique[0], intent)
+                if len(exact_skus) > 1:
+                    unique = exact_skus
+                    seen = {row["product_key"] for row in unique}
             if intent == "antivirus_business" and terms == ["антивирус"]:
                 # A broad need is better served by a small, varied comparison set
                 # than by whichever short SKU happens to rank highest in FTS.
@@ -448,7 +598,7 @@ class SearchEngine:
                 for vendor, name_pattern, license_type, reason, card_type in CURATED_ALTERNATIVES[intent]:
                     row = db.execute(
                         "SELECT * FROM offers WHERE vendor = ? AND name LIKE ? "
-                        "AND license_type = ? ORDER BY id LIMIT 1",
+                        "AND license_type = ? ORDER BY price ASC, id LIMIT 1",
                         (vendor, name_pattern, license_type),
                     ).fetchone()
                     if not row or row["product_key"] in seen:
@@ -500,12 +650,18 @@ class SearchEngine:
                 self._card(
                     db,
                     row,
-                    "match" if index < matched_count else curated_types.get(row["product_key"], (
+                    (
+                        "variant" if index > 0 and row["product_key"] == unique[0]["product_key"]
+                        else "match"
+                    ) if index < matched_count else curated_types.get(row["product_key"], (
                         "catalog" if fallback_reasons.get(row["product_key"], "").startswith("Другой товар каталога")
                         else "alternative"
                     )),
-                    "Совпадение с запросом и категорией"
-                    if index < matched_count
+                    (
+                        "Конкретный вариант искомого продукта; проверьте параметры лицензии"
+                        if index > 0 and row["product_key"] == unique[0]["product_key"]
+                        else "Совпадение с запросом и категорией"
+                    ) if index < matched_count
                     else fallback_reasons.get(
                         row["product_key"],
                         "Текстовое совпадение; проверьте, подходит ли товар к задаче",
@@ -570,7 +726,7 @@ class SearchEngine:
         return [
             {"title": item["title"], "url": item["url"], "price": item["price"]}
             for item in result["products"][:4]
-            if item["match_type"] == "match"
+            if item["match_type"] in {"match", "variant"}
         ]
 
     def variants(self, product_key: str, selected: dict[str, str] | None = None) -> dict:

@@ -17,6 +17,22 @@ EXPECTED_VENDOR_PATHS = {
     "max patrol": "/positive-technologies/",
     "365": "/microsoft/",
 }
+SIMILAR_QUERIES = {
+    "лицензия астра линукс": "/astralinux/",
+    "Astra Linux SE 1.8": "/astralinux/",
+    "офис для дома и бизнеса": "/microsoft/",
+    "Microsoft Office Home and Business": "/microsoft/",
+    "касперский малый офис": "/kaspersky/",
+    "Kasperski Small Office Security": "/kaspersky/",
+    "CryptoPro CSP 5": "/kripto-pro/",
+    "Any Desk": "/anydesk/",
+    "энидеск": "/anydesk/",
+    "кибербэкап": "/cyberprotect/",
+    "сканер-вс 7": "/npo-echelon/",
+    "MTS Link": "/webinar/",
+    "макспатрол": "/positive-technologies/",
+    "office 365": "/microsoft/",
+}
 
 
 def main() -> None:
@@ -27,12 +43,23 @@ def main() -> None:
         products = result["products"]
         valid = (
             len(products) >= 4
-            and len({item["product_key"] for item in products[:4]}) == 4
+            and len({item["id"] for item in products[:4]}) == 4
             and expected_path in products[0]["url"]
             and products[0]["match_type"] == "match"
             and all(item["price"] > 0 and item["url"] for item in products[:4])
         )
         print(f"{'PASS' if valid else 'FAIL'} {query}: {products[0]['title']}")
+        failed += not valid
+
+    for query, expected_path in SIMILAR_QUERIES.items():
+        products = engine.search(query)["products"]
+        valid = (
+            len(products) >= 4
+            and len({item["id"] for item in products[:4]}) == 4
+            and expected_path in products[0]["url"]
+            and products[0]["match_type"] == "match"
+        )
+        print(f"{'PASS' if valid else 'FAIL'} похожий запрос: {query}")
         failed += not valid
 
     server = engine.search("сервер")["products"][:4]
@@ -43,6 +70,10 @@ def main() -> None:
     )
     print(f"{'PASS' if server_valid else 'FAIL'} сервер: четыре серверные модели")
     failed += not server_valid
+    server_software = engine.search("серверное ПО")["products"][:4]
+    software_valid = all(item["category"] == "Серверное ПО" for item in server_software)
+    print(f"{'PASS' if software_valid else 'FAIL'} серверное ПО: профильная категория")
+    failed += not software_valid
 
     astra_key = engine.search("astra linux")["products"][0]["product_key"]
     astra_options = engine.variants(astra_key)
@@ -94,11 +125,10 @@ def main() -> None:
             }
             for item in engine.search("365")["products"]
         ),
-        "КриптоПро: смежные продукты обозначены": all(
+        "КриптоПро: четыре лицензии CSP 5.0": all(
             item["category"] == "Программы для защиты информации"
-            for item in engine.search("крипто про csp 5.0")["products"]
-        ) and any(
-            item["match_type"] == "adjacent"
+            and item["license_type"] == "Полная версия"
+            and "5.0" in item["title"]
             for item in engine.search("крипто про csp 5.0")["products"]
         ),
         "Антивирус: только профильная категория": all(
@@ -124,6 +154,36 @@ def main() -> None:
                 for item in engine.search("антивирус для дома")["products"]
             )
         ),
+        "Astra: четыре разных назначения одной ОС": (
+            len({item["purpose"] for item in engine.search("astra linux")["products"]}) == 4
+            and all(
+                item["license_type"] == "Полная версия"
+                for item in engine.search("astra linux")["products"]
+            )
+        ),
+        "СКАНЕР-ВС: четыре полные лицензии": all(
+            item["vendor"] == "НПО «Эшелон»"
+            and item["license_type"] == "Полная версия"
+            for item in engine.search("сканер-вс")["products"]
+        ),
+        "AnyDesk: Solo, Standard, Advanced": all(
+            tier in item["title"]
+            for item, tier in zip(
+                engine.search("anydesk")["products"][:3],
+                ("Solo", "Standard", "Advanced"),
+            )
+        ),
+        "MaxPatrol: продление обозначено": (
+            engine.search("max patrol")["products"][0]["license_type"] == "Продление"
+            and "продлен" in engine.search("max patrol")["guidance"]["message"]
+        ),
+        "МТС Линк: четвёртая карточка — видеовстречи": (
+            engine.search("мтс")["products"][3]["vendor"] == "СКБ Контур"
+        ),
+        "Подсказки: четыре SKU Astra при вводе": (
+            len(engine.suggest("аст")) == 4
+            and len({item["url"] for item in engine.suggest("аст")}) == 4
+        ),
     }
     for label, valid in quality_cases.items():
         print(f"{'PASS' if valid else 'FAIL'} {label}")
@@ -141,7 +201,7 @@ def main() -> None:
     failed += not related_valid
     if failed:
         raise SystemExit(f"{failed} checks failed")
-    print("All 22 checks passed")
+    print("All 43 checks passed")
 
 
 if __name__ == "__main__":

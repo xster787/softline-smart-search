@@ -34,6 +34,10 @@ async function loadVariants(productKey) {
     if (!response.ok) throw new Error('Варианты не загружены');
     const data = await response.json();
     if (currentProductKey !== productKey || requestId !== variantRequestId) return;
+    if (!data.options.length) {
+      variantSection.hidden = true;
+      return;
+    }
     variantFilters.replaceChildren();
     for (const facet of data.options) {
       const label = text('label', '', 'variant-filter');
@@ -105,8 +109,12 @@ function card(item) {
     image.append(img);
   }
   node.append(image);
-  const badge = text('div', item.match_type === 'related' ? 'Дополнить решение' : item.match_type === 'catalog' ? 'Пример из каталога' : item.match_type === 'adjacent' ? 'Смежный продукт' : item.match_type === 'alternative' ? 'Альтернативный товар' : 'Подходит под запрос', `card-badge ${item.match_type}`);
-  node.append(badge, text('h3', item.title), text('div', item.category, 'card-category'), text('p', item.reason, 'card-reason'), text('div', '', 'card-spacer'), text('div', `${priceFormat.format(item.price)} ₽`, 'card-price'));
+  const badge = text('div', item.match_type === 'related' ? 'Дополнить решение' : item.match_type === 'catalog' ? 'Пример из каталога' : item.match_type === 'adjacent' ? 'Смежный продукт' : item.match_type === 'alternative' ? 'Альтернативный товар' : item.match_type === 'variant' ? 'Вариант искомого товара' : 'Подходит под запрос', `card-badge ${item.match_type}`);
+  node.append(badge, text('h3', item.title), text('div', item.category, 'card-category'));
+  const attributes = [item.purpose, item.license_type, item.duration, item.certification]
+    .filter(value => value && !['не определено', 'другое или отсутствует'].includes(value.toLowerCase()));
+  if (attributes.length) node.append(text('div', attributes.join(' · '), 'card-attributes'));
+  node.append(text('p', item.reason, 'card-reason'), text('div', '', 'card-spacer'), text('div', `${priceFormat.format(item.price)} ₽`, 'card-price'));
   if (item.variant_count > 1) node.append(text('div', 'Цена показанного SKU', 'card-price-label'));
   if (item.variant_count > 1) node.append(text('div', `${item.variant_count} вариантов в каталоге`, 'card-variants'));
   const links = text('div', '', 'card-links');
