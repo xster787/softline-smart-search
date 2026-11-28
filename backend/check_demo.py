@@ -194,6 +194,37 @@ def main() -> None:
             and len({item["url"] for item in engine.suggest("аст")}) == 4
         ),
     }
+    query_intents = {
+        "программа для сервера": ("server_software", "Серверное ПО"),
+        "Кибер Бэкап для физического сервера": ("cyber_backup", "Кибер Бэкап"),
+        "почтовый сервер": ("mail_server", "MDaemon"),
+        "сервер DEPO": ("server_hardware", "DEPO"),
+        "rack server": ("server_hardware", "Rack-серверы"),
+        "винда": ("windows", "Microsoft Windows"),
+        "антивирус для домашнего компьютера": ("antivirus_home", "Антивирусы для дома"),
+        "Кибер Бэкап для виртуальных машин": ("cyber_backup", "для виртуальной машины"),
+        "MDaemno": ("general", "MDaemon"),
+    }
+    for query, (intent, expected) in query_intents.items():
+        result = engine.search(query)
+        products = result["products"]
+        quality_cases[query] = (
+            result["intent"] == intent
+            and len({product["id"] for product in products}) == 4
+            and products[0]["match_type"] == "match"
+            and expected in (products[0]["title"] + products[0]["category"])
+        )
+
+    missing_brand = engine.search("сервер Dell")
+    quality_cases["Сервер без нужного бренда: альтернативы состоят из серверов"] = (
+        missing_brand["matched_product_count"] == 0
+        and len({product["id"] for product in missing_brand["products"]}) == 4
+        and all(
+            product["match_type"] == "alternative" and product["category"] == "Rack-серверы"
+            for product in missing_brand["products"]
+        )
+    )
+
     for label, valid in quality_cases.items():
         print(f"{'PASS' if valid else 'FAIL'} {label}")
         failed += not valid
@@ -210,7 +241,7 @@ def main() -> None:
     failed += not related_valid
     if failed:
         raise SystemExit(f"{failed} checks failed")
-    print("All 45 checks passed")
+    print("All 55 checks passed")
 
 
 if __name__ == "__main__":

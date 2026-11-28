@@ -46,11 +46,13 @@ EXACT_ALIASES = {
     "office 365": "microsoft 365",
     "microsoft office 365": "microsoft 365",
     "server": "сервер",
+    "rack server": "сервер",
 }
 PREFIX_ALIASES = {"аст": "astra linux", "астр": "astra linux"}
 RETRIEVAL_TERMS = {
     "server_hardware": ["сервер"],
     "server_software": ["сервер"],
+    "mail_server": ["server"],
     "astra_linux": ["astra", "linux"],
     "scanner_vs": ["сканер", "вс"],
     "maxpatrol": ["maxpatrol"],
@@ -144,12 +146,6 @@ def understood_query(query: str) -> str:
 
 def classify_intent(original: str, normalized: str) -> str:
     text = normalize(original)
-    if "серверное по" in text or "софт для сервера" in text:
-        return "server_software"
-    if (re.search(r"\bсервер(?:а|ы|ов)?\b", text) or normalized == "сервер") and not any(
-        brand in normalized for brand in ("astra", "windows", "microsoft", "linux")
-    ):
-        return "server_hardware"
     if "astra linux" in normalized:
         return "astra_linux"
     if "криптопро csp" in normalized:
@@ -167,7 +163,7 @@ def classify_intent(original: str, normalized: str) -> str:
     if "kaspersky small office" in normalized:
         return "small_office_security"
     if "антивирус" in normalized:
-        if "дома" in normalized or "домашн" in normalized:
+        if re.search(r"\b(?:дома|домашн\w*)\b", normalized):
             return "antivirus_home"
         return "antivirus_business"
     if normalized == "microsoft 365 family":
@@ -176,6 +172,16 @@ def classify_intent(original: str, normalized: str) -> str:
         return "microsoft_365"
     if "microsoft office" in normalized:
         return "office"
+    if "windows" in normalized.split():
+        return "windows"
+    if "mdaemon" in normalized.split():
+        return "general"
+    if re.search(r"\bпочтов\w*\s+сервер\w*\b|\bmail server\b", text):
+        return "mail_server"
+    if re.search(r"\b(?:серверное по|(?:софт|по|программ\w*) для сервер\w*)\b", text):
+        return "server_software"
+    if re.search(r"\bсервер(?:а|ы|ов)?\b", text) or normalized == "сервер":
+        return "server_hardware"
     return "general"
 
 
@@ -255,11 +261,16 @@ class SearchEngine:
         filters = ""
         values: list[str] = [expression]
         if intent == "server_hardware":
-            filters = " AND o.root_category = ? AND o.name NOT LIKE 'Рабочая станция%'"
-            values.append("Серверы и опции")
+            filters = " AND o.category IN ('Rack-серверы', 'Микросерверы')"
         elif intent == "server_software":
             filters = " AND o.category = ?"
             values.append("Серверное ПО")
+        elif intent == "mail_server":
+            filters = " AND o.category = ?"
+            values.append("Почтовые клиенты")
+        elif intent == "windows":
+            filters = " AND o.root_category = ?"
+            values.append("Операционные системы")
         elif intent in {"antivirus_business", "antivirus_home"}:
             filters = (
                 " AND o.category = ? AND o.license_type NOT IN "
@@ -321,6 +332,10 @@ class SearchEngine:
             score += 45
         elif intent == "cyber_backup" and "кибер бэкап" in name:
             score += 30
+            if "виртуальн" in query and "виртуальн" in name:
+                score += 80
+            if "физическ" in query and "физическ" in name:
+                score += 80
         elif intent == "small_office_security" and name.startswith("kaspersky small office security"):
             score += 50
         elif intent.startswith("antivirus"):
@@ -394,6 +409,8 @@ class SearchEngine:
             )
         if intent == "server_software":
             return "серверное по" in category or "server" in name_words
+        if intent == "mail_server":
+            return row["category"] == "Почтовые клиенты" and "server" in name_words
         if not terms:
             return False
         if len(terms) == 1:
@@ -499,10 +516,13 @@ class SearchEngine:
         terms = search_terms(understood)
         if intent in RETRIEVAL_TERMS:
             terms = RETRIEVAL_TERMS[intent].copy()
+        if intent == "server_hardware" and "сервер" in understood.split():
+            terms += [term for term in search_terms(understood) if term not in {"сервер", "купить", "стойка"}]
         if intent in {"antivirus_business", "antivirus_home"}:
             terms = [
                 term for term in terms
-                if term not in {"организации", "организаций", "организация", "компании", "бизнеса", "дома", "домашний"}
+                if term not in {"организации", "организаций", "организация", "компании", "бизнеса", "дома"}
+                and not term.startswith(("домашн", "компьютер"))
             ]
         corrected = None
 
@@ -608,6 +628,18 @@ class SearchEngine:
                     fallback_reasons[row["product_key"]] = reason
                     curated_types[row["product_key"]] = card_type
                     if len(unique) >= 4:
+                        break
+
+            if intent == "server_hardware" and len(unique) < 4:
+                for row in self._fetch(db, ["сервер"], intent, "all"):
+                    if row["product_key"] in seen or not self._is_primary(row, ["сервер"], intent):
+                        continue
+                    unique.append(row)
+                    seen.add(row["product_key"])
+                    fallback_reasons[row["product_key"]] = (
+                        "Другая модель сервера. Проверьте производителя и характеристики."
+                    )
+                    if len(unique) == 4:
                         break
 
             if not unique:
