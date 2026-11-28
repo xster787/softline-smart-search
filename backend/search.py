@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import difflib
 import math
 from pathlib import Path
 import re
@@ -25,6 +24,11 @@ ALIASES = {
     "микрософт офис": "microsoft office",
     "офис для дома и бизнеса": "microsoft office для дома и бизнеса",
     "касперский малый офис": "kaspersky small office security",
+    "касперский": "kaspersky",
+    "линукс": "linux",
+    "линукса": "linux",
+    "касперского": "kaspersky",
+    "касперски": "kaspersky",
     "kaspersky small office": "kaspersky small office",
     "энидеск": "anydesk",
     "анидеск": "anydesk",
@@ -47,6 +51,9 @@ EXACT_ALIASES = {
     "microsoft office 365": "microsoft 365",
     "server": "сервер",
     "rack server": "сервер",
+}
+KNOWN_QUERY_TERMS = {
+    key for key in (*ALIASES, *EXACT_ALIASES) if key.isalpha()
 }
 PREFIX_ALIASES = {"аст": "astra linux", "астр": "astra linux"}
 RETRIEVAL_TERMS = {
@@ -162,6 +169,8 @@ def classify_intent(original: str, normalized: str) -> str:
         return "anydesk"
     if "kaspersky small office" in normalized:
         return "small_office_security"
+    if "kaspersky" in normalized.split():
+        return "kaspersky"
     if "антивирус" in normalized:
         if re.search(r"\b(?:дома|домашн\w*)\b", normalized):
             return "antivirus_home"
@@ -174,6 +183,8 @@ def classify_intent(original: str, normalized: str) -> str:
         return "office"
     if "windows" in normalized.split():
         return "windows"
+    if normalized == "linux":
+        return "linux"
     if "mdaemon" in normalized.split():
         return "general"
     if re.search(r"\bпочтов\w*\s+сервер\w*\b|\bmail server\b", text):
@@ -239,17 +250,43 @@ class SearchEngine:
             )
         with self._connect() as db:
             self.metadata = dict(db.execute("SELECT key, value FROM metadata"))
-            self.vocabulary = [
+            self.vocabulary = {
                 row[0]
                 for row in db.execute(
                     "SELECT term FROM vocabulary WHERE frequency >= 2 AND length(term) >= 4"
                 )
-            ]
+            }
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.db_path)
         db.row_factory = sqlite3.Row
         return db
+
+    def _correct_term(self, term: str) -> str:
+        if len(term) < 4 or not term.isalpha() or term in self.vocabulary:
+            return term
+        letters = "abcdefghijklmnopqrstuvwxyz" if term.isascii() else "абвгдежзийклмнопрстуфхцчшщъыьэюя"
+        candidates = set()
+        for index in range(len(term) + 1):
+            left, right = term[:index], term[index:]
+            candidates.update(left + letter + right for letter in letters)
+            if right:
+                candidates.add(left + right[1:])
+                candidates.update(left + letter + right[1:] for letter in letters)
+            if len(right) > 1:
+                candidates.add(left + right[1] + right[0] + right[2:])
+        nearby_aliases = {understood_query(alias) for alias in candidates & KNOWN_QUERY_TERMS}
+        if len(nearby_aliases) == 1:
+            return nearby_aliases.pop()
+        repeated_letter_fixes = {
+            term[:index] + term[index + 1:]
+            for index in range(1, len(term))
+            if term[index] == term[index - 1]
+        } & self.vocabulary
+        if len(repeated_letter_fixes) == 1:
+            return repeated_letter_fixes.pop()
+        matches = candidates & self.vocabulary
+        return matches.pop() if len(matches) == 1 else term
 
     @staticmethod
     def _fetch(db: sqlite3.Connection, terms: list[str], intent: str, mode: str) -> list[sqlite3.Row]:
@@ -268,6 +305,14 @@ class SearchEngine:
         elif intent == "mail_server":
             filters = " AND o.category = ?"
             values.append("Почтовые клиенты")
+        elif intent == "linux":
+            filters = (
+                " AND o.root_category = 'Операционные системы'"
+                " AND (o.name LIKE 'Astra Linux%' OR o.name LIKE 'UBLinux%')"
+            )
+        elif intent == "kaspersky":
+            filters = " AND o.vendor = ?"
+            values.append("«Лаборатория Касперского»")
         elif intent == "windows":
             filters = " AND o.root_category = ?"
             values.append("Операционные системы")
@@ -409,6 +454,10 @@ class SearchEngine:
             )
         if intent == "server_software":
             return "серверное по" in category or "server" in name_words
+        if intent == "kaspersky":
+            return "лаборатория касперского" in vendor
+        if intent == "linux":
+            return name.startswith(("astra linux", "ublinux"))
         if intent == "mail_server":
             return row["category"] == "Почтовые клиенты" and "server" in name_words
         if not terms:
@@ -532,22 +581,19 @@ class SearchEngine:
                 by_id[row["id"]] = row
 
             if not by_id and terms:
-                fixed = []
-                for term in terms:
-                    close = (
-                        difflib.get_close_matches(term, self.vocabulary, n=1, cutoff=0.76)
-                        if not term.isdigit()
-                        else []
-                    )
-                    fixed.append(close[0] if close else term)
+                fixed = [self._correct_term(term) for term in terms]
                 if fixed != terms:
-                    corrected = " ".join(fixed)
-                    corrected_intent = classify_intent(corrected, corrected)
-                    if corrected_intent != "general":
+                    proposal = understood_query(" ".join(fixed))
+                    corrected_intent = classify_intent(proposal, proposal)
+                    if corrected_intent == "general":
+                        corrected_intent = intent
+                    corrected_terms = RETRIEVAL_TERMS.get(corrected_intent, search_terms(proposal))
+                    corrected_rows = self._fetch(db, corrected_terms, corrected_intent, "all")
+                    if corrected_rows:
+                        corrected = proposal
                         intent = corrected_intent
-                    for row in self._fetch(db, fixed, intent, "all"):
-                        by_id[row["id"]] = row
-                    terms = fixed
+                        terms = corrected_terms
+                        by_id = {row["id"]: row for row in corrected_rows}
 
             ranked = sorted(
                 (

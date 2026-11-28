@@ -193,7 +193,14 @@ footer { border-top: 1px solid var(--line); padding: 18px 24px; text-align: cent
   .product-grid { grid-template-columns: 1fr; }
 }
 
-#theme-toggle[aria-pressed="true"] {
-  background: var(--inset);
-  border-color: var(--control);
+#theme-toggle {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
 }
+
+#theme-toggle .theme-sun,
+#theme-toggle[aria-pressed="true"] .theme-moon { display: none; }
+#theme-toggle[aria-pressed="true"] .theme-sun { display: block; filter: invert(1); }

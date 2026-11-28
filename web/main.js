@@ -27,6 +27,7 @@ function syncThemeToggle() {
   const theme = document.documentElement.dataset.theme;
   const dark = theme ? theme === 'dark' : systemTheme.matches;
   themeToggle.setAttribute('aria-pressed', String(dark));
+  themeToggle.title = dark ? 'Включить светлую тему' : 'Включить тёмную тему';
 }
 themeToggle.addEventListener('click', () => {
   const theme = themeToggle.getAttribute('aria-pressed') === 'true' ? 'light' : 'dark';

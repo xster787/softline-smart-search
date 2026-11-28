@@ -225,6 +225,30 @@ def main() -> None:
         )
     )
 
+    for query in ("Linux", "линукс", "линукса", "линуксс"):
+        result = engine.search(query)
+        quality_cases[query] = (
+            len({item["id"] for item in result["products"]}) == 4
+            and all(
+                item["match_type"] == "match"
+                and item["title"].casefold().startswith(("astra linux", "ublinux"))
+                for item in result["products"]
+            )
+        )
+    for query in ("Касперский", "Kaspersky", "антивирус Касперского", "касперсикй"):
+        result = engine.search(query)
+        quality_cases[query] = (
+            len({item["id"] for item in result["products"]}) == 4
+            and all(item["vendor"] == "«Лаборатория Касперского»" for item in result["products"])
+        )
+    quality_cases["Слабое сходство: правка не подменяет неизвестное слово"] = (
+        engine.search("аброкадабра")["corrected_query"] is None
+        and engine.search("аброкадабра")["matched_product_count"] == 0
+    )
+    quality_cases["ПО для Linux: явное название приложения сохраняет приоритет"] = (
+        engine.search("nanoCAD для Linux")["products"][0]["vendor"] == "Нанософт Разработка"
+    )
+
     for label, valid in quality_cases.items():
         print(f"{'PASS' if valid else 'FAIL'} {label}")
         failed += not valid
@@ -241,7 +265,7 @@ def main() -> None:
     failed += not related_valid
     if failed:
         raise SystemExit(f"{failed} checks failed")
-    print("All 55 checks passed")
+    print("All 65 checks passed")
 
 
 if __name__ == "__main__":
