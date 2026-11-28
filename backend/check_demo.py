@@ -113,6 +113,15 @@ def main() -> None:
     failed += not alternatives_valid
 
     quality_cases = {
+        "MDaemon: кириллическое название и четыре SKU": (
+            (mdaemon := engine.search("мдаемон"))["understood_query"] == "mdaemon"
+            and len({item["id"] for item in mdaemon["products"]}) == 4
+            and mdaemon["products"][0]["title"].startswith("MDaemon")
+        ),
+        "Astra: полные лицензии первыми при выборе назначения": (
+            bool((workstation := engine.variants(astra_key, {"purpose": "Рабочая станция"}))["items"])
+            and workstation["items"][0]["attributes"].get("license_type") == "Полная версия"
+        ),
         "Office: только офисные пакеты": all(
             item["category"] in {
                 "Офисные пакеты программ Microsoft Office", "Другое офисное ПО"
@@ -201,7 +210,7 @@ def main() -> None:
     failed += not related_valid
     if failed:
         raise SystemExit(f"{failed} checks failed")
-    print("All 43 checks passed")
+    print("All 45 checks passed")
 
 
 if __name__ == "__main__":

@@ -758,6 +758,7 @@ class SearchEngine:
                 for row in rows
                 if all(row[key] == value for key, value in active.items())
             ]
+            filtered.sort(key=lambda row: row["license_type"] != "Полная версия")
             items = [
                 {
                     "id": row["id"],
