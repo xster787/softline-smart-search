@@ -1,0 +1,1 @@
+"""Local Softline search prototype."""

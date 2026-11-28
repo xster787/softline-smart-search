@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Умный поиск · Softline Store</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">S</span><span>Softline <strong>Search Lab</strong></span></div>
+    <span class="prototype">Прототип · ИИкузница</span>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="eyebrow">Поиск, который понимает задачу</div>
+      <h1>Найдите нужное решение<br><span>с первого запроса</span></h1>
+      <p>Ищите по названию, задаче или привычному слову. Мы покажем доступные товары из каталога и объясним подбор.</p>
+      <form id="search-form" class="search-form" autocomplete="off">
+        <div class="search-wrap">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m16 16 5 5"></path></svg>
+          <input id="query" name="q" aria-label="Поиск товаров" placeholder="Например: сервер, антивирь, Astra Linux" autofocus>
+          <div id="suggestions" class="suggestions" hidden></div>
+        </div>
+        <button type="submit">Найти</button>
+      </form>
+      <div class="examples"><span>Попробуйте:</span><button data-query="сервер">сервер</button><button data-query="серверное ПО">серверное ПО</button><button data-query="антивирь">антивирь</button><button data-query="Astra Linux">Astra Linux</button></div>
+    </section>
+    <section id="results" class="results" hidden>
+      <div class="section-head"><div><div class="eyebrow">Результаты</div><h2 id="results-title"></h2><p id="interpretation"></p></div><div id="feed-date" class="feed-date"></div></div>
+      <div id="intent-note" class="intent-note" hidden></div>
+      <div id="product-grid" class="product-grid"></div>
+    </section>
+    <section id="related-section" class="related-section" hidden>
+      <div class="section-head"><div><div class="eyebrow">Дополнить решение</div><h2>Может пригодиться вместе</h2><p>Рекомендации основаны на каталоге и проверяемых источниках.</p></div></div>
+      <div id="related-grid" class="product-grid"></div>
+    </section>
+    <div id="error" class="error" role="alert" hidden></div>
+  </main>
+  <footer>Демонстрационный поиск по снимку каталога Softline. Цена и наличие требуют проверки перед покупкой.</footer>
+  <script src="/main.js"></script>
+</body>
+</html>
