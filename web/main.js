@@ -105,8 +105,9 @@ function card(item) {
     image.append(img);
   }
   node.append(image);
-  const badge = text('div', item.match_type === 'related' ? 'Дополнить решение' : item.match_type === 'catalog' ? 'Пример из каталога' : item.match_type === 'alternative' ? 'Альтернативный товар' : 'Подходит под запрос', `card-badge ${item.match_type}`);
+  const badge = text('div', item.match_type === 'related' ? 'Дополнить решение' : item.match_type === 'catalog' ? 'Пример из каталога' : item.match_type === 'adjacent' ? 'Смежный продукт' : item.match_type === 'alternative' ? 'Альтернативный товар' : 'Подходит под запрос', `card-badge ${item.match_type}`);
   node.append(badge, text('h3', item.title), text('div', item.category, 'card-category'), text('p', item.reason, 'card-reason'), text('div', '', 'card-spacer'), text('div', `${priceFormat.format(item.price)} ₽`, 'card-price'));
+  if (item.variant_count > 1) node.append(text('div', 'Цена показанного SKU', 'card-price-label'));
   if (item.variant_count > 1) node.append(text('div', `${item.variant_count} вариантов в каталоге`, 'card-variants'));
   const links = text('div', '', 'card-links');
   const product = text('a', 'Открыть товар ↗');
@@ -139,16 +140,26 @@ async function runSearch(query) {
     const data = await response.json();
     if (requestId !== searchRequestId) return;
     document.querySelector('#results-title').textContent = `По запросу «${q}»`;
-    document.querySelector('#interpretation').textContent = data.understood_query !== q.toLowerCase() ? `Поняли как: «${data.understood_query}»` : `Показано подходящих товаров: ${data.matched_product_count}`;
+    const interpretation = data.corrected_query
+      ? `Исправили опечатку: «${data.corrected_query}»`
+      : data.understood_query !== q.toLowerCase()
+        ? `Поняли как: «${data.understood_query}»`
+        : '';
+    document.querySelector('#interpretation').textContent = data.matched_product_count
+      ? `${interpretation ? `${interpretation} · ` : ''}Подходящих карточек показано: ${data.matched_product_count}`
+      : 'Точных совпадений нет. Ниже показаны примеры товаров из каталога.';
     document.querySelector('#feed-date').textContent = data.feed_date ? `Снимок каталога: ${data.feed_date}` : '';
     const note = document.querySelector('#intent-note');
-    note.hidden = data.intent !== 'server_hardware' && data.intent !== 'server_software';
+    note.hidden = !data.guidance?.message;
     if (!note.hidden) {
-      const hardware = data.intent === 'server_hardware';
-      const switchButton = text('button', hardware ? 'Показать серверное ПО →' : 'Показать оборудование →');
-      switchButton.type = 'button';
-      switchButton.addEventListener('click', () => runSearch(hardware ? 'серверное ПО' : 'сервер'));
-      note.replaceChildren(text('span', hardware ? 'Поняли запрос как серверное оборудование.' : 'Поняли запрос как программное обеспечение для серверов.'), switchButton);
+      const actions = text('div', '', 'intent-actions');
+      for (const action of data.guidance.actions) {
+        const button = text('button', `${action.label} →`);
+        button.type = 'button';
+        button.addEventListener('click', () => runSearch(action.query));
+        actions.append(button);
+      }
+      note.replaceChildren(text('span', data.guidance.message), actions);
     }
     grid.replaceChildren(...data.products.map(card));
     relatedGrid.replaceChildren(...data.related.map(card));
@@ -157,6 +168,13 @@ async function runSearch(query) {
     const first = data.products[0];
     currentProductKey = first?.match_type === 'match' && first.variant_count > 1 ? first.product_key : null;
     currentVariantFilters = {};
+    ++variantRequestId;
+    variantFilters.replaceChildren();
+    variantItems.replaceChildren();
+    variantSummary.textContent = '';
+    variantWarning.hidden = true;
+    variantSource.hidden = true;
+    variantSource.removeAttribute('href');
     variantSection.hidden = !currentProductKey;
     if (currentProductKey) loadVariants(currentProductKey);
     results.scrollIntoView({ behavior: 'smooth', block: 'start' });

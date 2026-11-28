@@ -18,6 +18,7 @@ ALIASES = {
     "астра линукс": "astra linux",
     "винда": "windows",
     "крипто про": "криптопро",
+    "микрософт офис": "microsoft office",
     "мдаемон": "mdaemon",
     "макс патрол": "maxpatrol",
     "сканер вс": "сканер вс",
@@ -34,6 +35,7 @@ BACKUP_SOURCE = (
     "https://docs.cyberprotect.ru/ru-RU/CyberBackup/19.0/user/"
     "supported-operating-systems-and-environments.html"
 )
+CRYPTOPRO_SOURCE = "https://cryptopro.ru/products/csp"
 VARIANT_FACETS = (
     ("purpose", "Назначение"),
     ("license_type", "Тип лицензии"),
@@ -44,6 +46,45 @@ VARIANT_FACETS = (
     ("support_type", "Техподдержка"),
 )
 EMPTY_FACET_VALUES = {"", "не определено", "другое или отсутствует", "другое"}
+CURATED_ALTERNATIVES = {
+    "astra_linux": (
+        ("BaseALT", "BaseALT Альт СП Рабочая станция%", "Полная версия", "Альтернативная ОС; проверьте назначение и сертификацию", "alternative"),
+        ("BaseALT", "BaseALT Альт Рабочая станция%", "Полная версия", "Альтернативная ОС; проверьте назначение и сертификацию", "alternative"),
+        ("BaseALT", "BaseALT Альт Сервер%", "Полная версия", "Альтернативная серверная ОС; проверьте назначение", "alternative"),
+    ),
+    "small_office_security": (
+        ("PRO32", "PRO32 Office Security Base%", "Полная версия", "Другая защита малого офиса; сравните число устройств", "alternative"),
+        ("PRO32", "PRO32 Endpoint Security Standard%", "Полная версия", "Защита организации другого масштаба; сравните число узлов", "alternative"),
+        ("PRO32", "PRO32 Endpoint Security Advanced%", "Полная версия", "Защита организации другого масштаба; сравните состав лицензии", "alternative"),
+    ),
+    "office": (
+        ("Программы и лицензии Microsoft Corporation", "Microsoft Office для дома 2024%", "Full", "Другая редакция Office; проверьте право коммерческого использования", "alternative"),
+        ("MobiSystems", "MobiSystems OfficeSuite Personal%", "Подписка", "Другой офисный пакет; сравните совместимость и условия подписки", "alternative"),
+        ("MobiSystems", "MobiSystems OfficeSuite Family%", "Подписка", "Другой офисный пакет для нескольких пользователей; сравните условия", "alternative"),
+    ),
+    "microsoft_365_family": (
+        ("MobiSystems", "MobiSystems OfficeSuite Family%", "Подписка", "Другой семейный офисный пакет; сравните состав подписки", "alternative"),
+        ("Программы и лицензии Microsoft Corporation", "Microsoft Office для дома 2024%", "Full", "Бессрочный офисный пакет для одного ПК; не семейная подписка", "alternative"),
+        ("Программы и лицензии Microsoft Corporation", "Microsoft Office для дома и бизнеса 2024%", "Full", "Бессрочный офисный пакет для одного ПК; условия отличаются", "alternative"),
+    ),
+    "cryptopro_csp": (
+        ("SignalCOM", "SignalCOM Signal-COM CSP%", "Полная версия", "Другой криптопровайдер; совместимость с вашим ПО требует проверки", "alternative"),
+        ("КриптоПро", "КриптоПро JCP 2.0%", "Полная версия", "Смежный криптографический продукт для Java; не замена CSP", "adjacent"),
+        ("КриптоПро", "Лицензия на право использования ПО КриптоПро TSP Client%", "Полная версия", "Смежный продукт для сервисов времени; не замена CSP", "adjacent"),
+    ),
+}
+CATALOG_EXAMPLES = (
+    ("Программы и лицензии Microsoft Corporation", "Microsoft Office для дома и бизнеса 2024%"),
+    ("«Лаборатория Касперского»", "Kaspersky Small Office Security новая лицензия%"),
+    ("Группа Астра", "Astra Linux Special Edition 1.8%"),
+    ("DEPO", "Rack-сервер DEPO Storm%"),
+)
+BUSINESS_ANTIVIRUS_CHOICES = (
+    ("«Лаборатория Касперского»", "Kaspersky Small Office Security новая лицензия%", "%"),
+    ("Доктор Веб", "Доктор Веб Антивирус + Центр Управления%", "% 5 ПК"),
+    ("PRO32", "PRO32 Office Security Base%", "%на 5 устройств"),
+    ("«Лаборатория Касперского»", "Kaspersky Endpoint Security Cloud%", "%"),
+)
 
 
 def understood_query(query: str) -> str:
@@ -73,6 +114,10 @@ def classify_intent(original: str, normalized: str) -> str:
         return "cyber_backup"
     if "kaspersky small office security" in normalized:
         return "small_office_security"
+    if "антивирус" in normalized:
+        if "дома" in normalized or "домашн" in normalized:
+            return "antivirus_home"
+        return "antivirus_business"
     if "microsoft office" in normalized:
         return "office"
     if normalized == "microsoft 365 family":
@@ -82,6 +127,42 @@ def classify_intent(original: str, normalized: str) -> str:
 
 def search_terms(query: str) -> list[str]:
     return [word for word in WORD_RE.findall(query) if word not in STOPWORDS]
+
+
+def buyer_guidance(intent: str, matched_count: int) -> dict:
+    if matched_count == 0:
+        return {
+            "message": "Точного ответа не нашли. Ниже — примеры каталога; попробуйте один из понятных запросов.",
+            "actions": [
+                {"label": "Серверы", "query": "сервер"},
+                {"label": "Антивирус", "query": "антивирус для организации"},
+                {"label": "Astra Linux", "query": "Astra Linux"},
+            ],
+        }
+    if intent == "server_hardware":
+        return {
+            "message": "Показываем серверное оборудование. Тип ОС и резервное копирование выбирайте отдельно.",
+            "actions": [{"label": "Нужно серверное ПО", "query": "серверное ПО"}],
+        }
+    if intent == "server_software":
+        return {
+            "message": "Показываем программное обеспечение для серверов.",
+            "actions": [{"label": "Нужно оборудование", "query": "сервер"}],
+        }
+    if intent == "antivirus_business":
+        return {
+            "message": "Показываем защиту для организаций. Перед покупкой уточните число устройств и срок.",
+            "actions": [
+                {"label": "Для дома", "query": "антивирус для дома"},
+                {"label": "Для 5 ПК", "query": "антивирус для 5 пк"},
+            ],
+        }
+    if intent == "antivirus_home":
+        return {
+            "message": "Показываем домашние лицензии. Для компании нужны другие условия использования.",
+            "actions": [{"label": "Для организации", "query": "антивирус для организации"}],
+        }
+    return {"message": "", "actions": []}
 
 
 class SearchEngine:
@@ -120,6 +201,16 @@ class SearchEngine:
         elif intent == "server_software":
             filters = " AND o.product_type = ?"
             values.append("софт")
+        elif intent in {"antivirus_business", "antivirus_home"}:
+            filters = (
+                " AND o.category = ? AND o.license_type NOT IN "
+                "('Миграция', 'Техподдержка', 'Продление', 'Обновление', 'Дистрибутив') "
+                "AND o.name NOT LIKE '%Safe Kids%'"
+            )
+            values.append(
+                "Антивирусы для дома" if intent == "antivirus_home"
+                else "Антивирусы для организаций"
+            )
         query = (
             "SELECT o.*, bm25(offer_fts, 8.0, 3.0, 2.0, 1.0) AS text_rank "
             "FROM offer_fts JOIN offers o ON o.id = offer_fts.rowid "
@@ -170,6 +261,17 @@ class SearchEngine:
             score += 30
         elif intent == "small_office_security" and name.startswith("kaspersky small office security"):
             score += 50
+        elif intent.startswith("antivirus"):
+            if row["license_type"] == "Полная версия":
+                score += 15
+            if "новая лицензия" in name:
+                score += 15
+            if "small office" in name or "office security" in name:
+                score += 35
+            if "антивирус" in name:
+                score += 20
+            if "embedded" in name or "gateway" in name:
+                score -= 25
 
         if "новая лицензия" in name or "основная лицензия" in name:
             score += 25
@@ -196,6 +298,11 @@ class SearchEngine:
             return "группа астра" in vendor and "astra linux" in name
         if intent == "microsoft_365_family":
             return "microsoft" in vendor and ("family" in name or "семьи" in name)
+        if intent == "office":
+            return (
+                row["category"] == "Офисные пакеты программ Microsoft Office"
+                and name.startswith("microsoft office")
+            )
         if intent == "cryptopro_csp":
             return "криптопро" in vendor and name.startswith("криптопро csp 5")
         if intent == "cyber_backup":
@@ -203,6 +310,11 @@ class SearchEngine:
         if intent == "small_office_security":
             return "лаборатория касперского" in vendor and name.startswith(
                 "kaspersky small office security"
+            )
+        if intent in {"antivirus_business", "antivirus_home"}:
+            return row["category"] == (
+                "Антивирусы для дома" if intent == "antivirus_home"
+                else "Антивирусы для организаций"
             )
         if intent == "server_hardware":
             return row["category"] == "Rack-серверы" and (
@@ -242,15 +354,17 @@ class SearchEngine:
         understood = understood_query(raw_query)
         intent = classify_intent(raw_query, understood)
         terms = search_terms(understood)
+        if intent in {"antivirus_business", "antivirus_home"}:
+            terms = [
+                term for term in terms
+                if term not in {"организации", "организаций", "организация", "компании", "бизнеса", "дома", "домашний"}
+            ]
         corrected = None
 
         with self._connect() as db:
             by_id: dict[int, sqlite3.Row] = {}
-            for mode in ("all", "any"):
-                for row in self._fetch(db, terms, intent, mode):
-                    by_id[row["id"]] = row
-                if len(by_id) >= 250:
-                    break
+            for row in self._fetch(db, terms, intent, "all"):
+                by_id[row["id"]] = row
 
             if not by_id and terms:
                 fixed = []
@@ -263,13 +377,16 @@ class SearchEngine:
                     fixed.append(close[0] if close else term)
                 if fixed != terms:
                     corrected = " ".join(fixed)
-                    for row in self._fetch(db, fixed, intent, "any"):
+                    corrected_intent = classify_intent(corrected, corrected)
+                    if corrected_intent != "general":
+                        intent = corrected_intent
+                    for row in self._fetch(db, fixed, intent, "all"):
                         by_id[row["id"]] = row
                     terms = fixed
 
             ranked = sorted(
                 (
-                    (self._score(row, understood, terms, intent, rank), row)
+                    (self._score(row, corrected or understood, terms, intent, rank), row)
                     for rank, row in enumerate(by_id.values())
                 ),
                 key=lambda pair: (-pair[0], pair[1]["name"]),
@@ -293,9 +410,29 @@ class SearchEngine:
                     if len(unique) >= limit:
                         return
 
-            add_rows(primary=True, max_per_vendor=2)
+            add_rows(
+                primary=True,
+                max_per_vendor=1 if intent.startswith("antivirus") else 2,
+            )
             if len(unique) < limit:
                 add_rows(primary=True, max_per_vendor=limit)
+            if intent == "antivirus_business" and terms == ["антивирус"]:
+                # A broad need is better served by a small, varied comparison set
+                # than by whichever short SKU happens to rank highest in FTS.
+                assortment = []
+                for vendor, name_pattern, device_pattern in BUSINESS_ANTIVIRUS_CHOICES:
+                    row = db.execute(
+                        "SELECT * FROM offers WHERE vendor = ? AND name LIKE ? "
+                        "AND name LIKE ? AND license_type NOT IN "
+                        "('Миграция', 'Техподдержка', 'Продление', 'Обновление') "
+                        "ORDER BY id LIMIT 1",
+                        (vendor, name_pattern, device_pattern),
+                    ).fetchone()
+                    if row and row["product_key"] not in {item["product_key"] for item in assortment}:
+                        assortment.append(row)
+                if len(assortment) == 4:
+                    unique = assortment
+                    seen = {row["product_key"] for row in unique}
             matched_count = len(unique)
             if len(unique) < limit:
                 add_rows(primary=False, max_per_vendor=1)
@@ -303,66 +440,48 @@ class SearchEngine:
                 add_rows(primary=False, max_per_vendor=limit)
 
             fallback_reasons: dict[str, str] = {}
-            if intent == "astra_linux" and matched_count < 4:
-                # Curated, feed-backed OS alternatives: never present apps that merely
-                # mention Astra Linux as another operating system.
-                alternatives = db.execute(
-                    "SELECT * FROM offers WHERE vendor = 'BaseALT' "
-                    "AND license_type = 'Полная версия' "
-                    "AND (name LIKE 'BaseALT Альт СП Рабочая станция%' "
-                    "OR name LIKE 'BaseALT Альт Рабочая станция%' "
-                    "OR name LIKE 'BaseALT Альт Сервер%') "
-                    "ORDER BY CASE "
-                    "WHEN name LIKE 'BaseALT Альт СП Рабочая станция%' THEN 0 "
-                    "WHEN name LIKE 'BaseALT Альт Рабочая станция%' THEN 1 ELSE 2 END, id"
-                )
-                # Replace weaker text matches, while keeping the exact Astra result.
+            curated_types: dict[str, str] = {}
+            if intent in CURATED_ALTERNATIVES and matched_count < 4:
+                # Keep exact product families, then offer auditable alternatives.
                 unique = unique[:matched_count]
                 seen = {row["product_key"] for row in unique}
-                for row in alternatives:
-                    if row["product_key"] in seen:
+                for vendor, name_pattern, license_type, reason, card_type in CURATED_ALTERNATIVES[intent]:
+                    row = db.execute(
+                        "SELECT * FROM offers WHERE vendor = ? AND name LIKE ? "
+                        "AND license_type = ? ORDER BY id LIMIT 1",
+                        (vendor, name_pattern, license_type),
+                    ).fetchone()
+                    if not row or row["product_key"] in seen:
                         continue
                     unique.append(row)
                     seen.add(row["product_key"])
-                    fallback_reasons[row["product_key"]] = (
-                        "Альтернативная российская ОС; проверьте назначение, "
-                        "сертификацию и условия лицензии"
-                    )
+                    fallback_reasons[row["product_key"]] = reason
+                    curated_types[row["product_key"]] = card_type
                     if len(unique) >= 4:
                         break
-            elif intent == "small_office_security" and matched_count < 4:
-                alternatives = db.execute(
-                    "SELECT * FROM offers WHERE vendor = 'PRO32' "
-                    "AND license_type = 'Полная версия' "
-                    "AND (name LIKE 'PRO32 Office Security Base%' "
-                    "OR name LIKE 'PRO32 Endpoint Security Standard%' "
-                    "OR name LIKE 'PRO32 Endpoint Security Advanced%') "
-                    "ORDER BY CASE "
-                    "WHEN name LIKE 'PRO32 Office Security Base%' THEN 0 "
-                    "WHEN name LIKE 'PRO32 Endpoint Security Standard%' THEN 1 ELSE 2 END, id"
-                )
-                unique = unique[:matched_count]
-                seen = {row["product_key"] for row in unique}
-                for row in alternatives:
-                    if row["product_key"] in seen:
-                        continue
-                    unique.append(row)
-                    seen.add(row["product_key"])
-                    fallback_reasons[row["product_key"]] = (
-                        "Альтернативная защита для организаций; проверьте масштаб "
-                        "и состав лицензии"
-                    )
-                    if len(unique) >= 4:
-                        break
+
+            if not unique:
+                for vendor, name_pattern in CATALOG_EXAMPLES:
+                    row = db.execute(
+                        "SELECT * FROM offers WHERE vendor = ? AND name LIKE ? "
+                        "ORDER BY id LIMIT 1", (vendor, name_pattern)
+                    ).fetchone()
+                    if row and row["product_key"] not in seen:
+                        unique.append(row)
+                        seen.add(row["product_key"])
+                        fallback_reasons[row["product_key"]] = (
+                            "Пример доступного товара; соответствие запросу не найдено"
+                        )
+                        curated_types[row["product_key"]] = "catalog"
 
             if len(unique) < 4:
                 category = unique[0]["category"] if unique else None
                 root_category = unique[0]["root_category"] if unique else None
                 extras_queries = []
                 if category:
-                    extras_queries.append(("SELECT * FROM offers WHERE category = ? LIMIT 1000", category, "Другой товар той же категории; проверьте применимость"))
+                    extras_queries.append(("SELECT * FROM offers WHERE category = ? AND license_type NOT IN ('Продление', 'Техподдержка', 'Обновление', 'Дистрибутив') AND name NOT LIKE '%продление%' LIMIT 1000", category, "Другой товар той же категории; проверьте применимость"))
                 if root_category:
-                    extras_queries.append(("SELECT * FROM offers WHERE root_category = ? LIMIT 1000", root_category, "Другой товар раздела каталога; проверьте применимость"))
+                    extras_queries.append(("SELECT * FROM offers WHERE root_category = ? AND license_type NOT IN ('Продление', 'Техподдержка', 'Обновление', 'Дистрибутив') AND name NOT LIKE '%продление%' LIMIT 1000", root_category, "Другой товар раздела каталога; проверьте применимость"))
                 extras_queries.append(("SELECT * FROM offers ORDER BY id DESC LIMIT 1000", None, "Другой товар каталога; связь с запросом не установлена"))
                 for sql, value, reason in extras_queries:
                     extras = db.execute(sql, (value,)) if value else db.execute(sql)
@@ -381,10 +500,10 @@ class SearchEngine:
                 self._card(
                     db,
                     row,
-                    "match" if index < matched_count else (
+                    "match" if index < matched_count else curated_types.get(row["product_key"], (
                         "catalog" if fallback_reasons.get(row["product_key"], "").startswith("Другой товар каталога")
                         else "alternative"
-                    ),
+                    )),
                     "Совпадение с запросом и категорией"
                     if index < matched_count
                     else fallback_reasons.get(
@@ -397,9 +516,28 @@ class SearchEngine:
 
             related: list[dict] = []
             if intent == "astra_linux":
+                crypto = db.execute(
+                    "SELECT * FROM offers WHERE vendor = 'КриптоПро' "
+                    "AND name LIKE 'КриптоПро CSP для Astra Linux SE%' "
+                    "AND license_type = 'Полная версия' ORDER BY id LIMIT 1"
+                ).fetchone()
+                if crypto:
+                    item = self._card(
+                        db,
+                        crypto,
+                        "related",
+                        "Если нужна электронная подпись и ГОСТ-криптография: "
+                        "версия CSP для Astra Linux SE. Проверьте класс защиты и тип устройства.",
+                    )
+                    item["source_url"] = CRYPTOPRO_SOURCE
+                    related.append(item)
+            elif intent == "server_hardware":
                 backup = db.execute(
-                    "SELECT * FROM offers WHERE name LIKE '%Кибер Бэкап%' "
-                    "AND name NOT LIKE '%продление%' AND name NOT LIKE '%переход%' "
+                    "SELECT * FROM offers WHERE vendor = 'Киберпротект' "
+                    "AND name LIKE 'Киберпротект Кибер Бэкап Расширенная редакция%' "
+                    "AND name LIKE '%для физического%' "
+                    "AND license_type = 'Полная версия' "
+                    "AND organization_type = 'Коммерческая' "
                     "ORDER BY id LIMIT 1"
                 ).fetchone()
                 if backup:
@@ -407,8 +545,8 @@ class SearchEngine:
                         db,
                         backup,
                         "related",
-                        "Вендор Кибер Бэкап указывает поддерживаемые версии Astra Linux; "
-                        "проверьте совместимость нужной редакции.",
+                        "Резервное копирование физического сервера. "
+                        "Проверьте поддержку выбранной ОС и условия лицензии.",
                     )
                     item["source_url"] = BACKUP_SOURCE
                     related.append(item)
@@ -421,6 +559,7 @@ class SearchEngine:
             "matched_product_count": matched_count,
             "products": products,
             "related": related,
+            "guidance": buyer_guidance(intent, matched_count),
             "feed_date": self.metadata.get("feed_date"),
         }
 

@@ -80,9 +80,68 @@ def main() -> None:
     )
     print(f"{'PASS' if alternatives_valid else 'FAIL'} Kaspersky: альтернативы из категории защиты")
     failed += not alternatives_valid
+
+    quality_cases = {
+        "Office: только офисные пакеты": all(
+            item["category"] in {
+                "Офисные пакеты программ Microsoft Office", "Другое офисное ПО"
+            }
+            for item in engine.search("Microsoft Office для дома и бизнеса")["products"]
+        ),
+        "Microsoft 365: без посторонних Family": all(
+            item["category"] in {
+                "Офисные пакеты программ Microsoft Office", "Другое офисное ПО"
+            }
+            for item in engine.search("365")["products"]
+        ),
+        "КриптоПро: смежные продукты обозначены": all(
+            item["category"] == "Программы для защиты информации"
+            for item in engine.search("крипто про csp 5.0")["products"]
+        ) and any(
+            item["match_type"] == "adjacent"
+            for item in engine.search("крипто про csp 5.0")["products"]
+        ),
+        "Антивирус: только профильная категория": all(
+            item["category"] == "Антивирусы для организаций"
+            for item in engine.search("антивирь")["products"]
+        ) and engine.search("антивирь")["products"][0]["title"].startswith(
+            "Kaspersky Small Office Security новая лицензия"
+        ),
+        "Опечатка серверр: серверное оборудование": all(
+            item["category"] == "Rack-серверы"
+            for item in engine.search("серверр")["products"]
+        ),
+        "Нулевой запрос: без ложной релевантности": (
+            (empty := engine.search("несуществующий товар абракадабра"))["matched_product_count"] == 0
+            and len(empty["products"]) == 4
+            and all(item["match_type"] == "catalog" for item in empty["products"])
+            and bool(empty["guidance"]["actions"])
+        ),
+        "Уточнение антивируса: работает переключение": (
+            engine.search("антивирус для организации")["matched_product_count"] > 0
+            and all(
+                item["category"] == "Антивирусы для дома"
+                for item in engine.search("антивирус для дома")["products"]
+            )
+        ),
+    }
+    for label, valid in quality_cases.items():
+        print(f"{'PASS' if valid else 'FAIL'} {label}")
+        failed += not valid
+
+    with engine._connect() as db:
+        astra_related = engine.search("astra linux")["related"]
+        server_related = engine.search("сервер")["related"]
+        related_valid = bool(astra_related and server_related) and all(
+            db.execute("SELECT license_type FROM offers WHERE id = ?", (item["id"],)).fetchone()[0]
+            == "Полная версия"
+            for item in astra_related + server_related
+        )
+    print(f"{'PASS' if related_valid else 'FAIL'} Допродажа: только полные лицензии")
+    failed += not related_valid
     if failed:
         raise SystemExit(f"{failed} checks failed")
-    print("All 14 checks passed")
+    print("All 22 checks passed")
 
 
 if __name__ == "__main__":
