@@ -249,6 +249,52 @@ def main() -> None:
         engine.search("nanoCAD для Linux")["products"][0]["vendor"] == "Нанософт Разработка"
     )
 
+    for query in ("ПО", "софт", "программное обеспечение", "software"):
+        products = engine.search(query)["products"]
+        quality_cases[query] = (
+            len({item["id"] for item in products}) == 4
+            and len({item["category"] for item in products}) == 4
+            and all(item["match_type"] == "match" for item in products)
+        )
+    for query, vendor in {
+        "нанокат": "Нанософт Разработка",
+        "эпсон": "Epson",
+        "корел": "Corel Corporation",
+        "интел": "Intel",
+        "асус": "ASUS",
+    }.items():
+        result = engine.search(query)
+        quality_cases[query] = (
+            result["matched_product_count"] >= 1
+            and result["products"][0]["vendor"] == vendor
+        )
+    for query in ("STS", "СТС", "МТК", "СТС Линк"):
+        result = engine.search(query)
+        quality_cases[query] = (
+            result["corrected_query"] is None
+            and result["matched_product_count"] == 0
+            and len({item["id"] for item in result["products"]}) == 4
+            and result["query_suggestions"][0]["query"] == "МТС Линк"
+        )
+    quality_cases["Латинская аббревиатура из названия производителя"] = (
+        engine.search("MTS")["products"][0]["vendor"] == "МТС Линк"
+    )
+    quality_cases["Подсказка для незаконченного русскоязычного названия"] = (
+        bool((suggestions := engine.suggest("нанока")))
+        and all("nanocad" in item["title"].casefold() for item in suggestions)
+    )
+
+    quality_cases["Смешанная раскладка в названии"] = (
+        engine.search("nаnocad")["products"][0]["vendor"] == "Нанософт Разработка"
+    )
+    quality_cases["Поиск по задаче и категории"] = (
+        engine.search("утилита для восстановления данных")["products"][0]["category"]
+        == "Программное обеспечение для восстановления данных"
+    )
+    quality_cases["По бренду сначала основная лицензия"] = (
+        engine.search("криптопро")["products"][0]["license_type"] == "Полная версия"
+    )
+
     for label, valid in quality_cases.items():
         print(f"{'PASS' if valid else 'FAIL'} {label}")
         failed += not valid
@@ -265,7 +311,7 @@ def main() -> None:
     failed += not related_valid
     if failed:
         raise SystemExit(f"{failed} checks failed")
-    print("All 65 checks passed")
+    print("All 83 checks passed")
 
 
 if __name__ == "__main__":

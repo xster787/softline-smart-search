@@ -8,6 +8,7 @@ import re
 import sqlite3
 
 from .ingest import DEFAULT_DB, normalize
+from .lexicon import CatalogLexicon, repair_mixed_script
 
 
 WORD_RE = re.compile(r"[a-zа-я0-9]+")
@@ -22,6 +23,8 @@ ALIASES = {
     "крипто про": "криптопро",
     "cryptopro csp": "криптопро csp",
     "микрософт офис": "microsoft office",
+    "майкрософт": "microsoft",
+    "микрософт": "microsoft",
     "офис для дома и бизнеса": "microsoft office для дома и бизнеса",
     "касперский малый офис": "kaspersky small office security",
     "касперский": "kaspersky",
@@ -46,6 +49,7 @@ EXACT_ALIASES = {
     "365": "microsoft 365 family",
     "мтс": "мтс линк",
     "офис": "microsoft office",
+    "office": "microsoft office",
     "max patrol": "maxpatrol",
     "office 365": "microsoft 365",
     "microsoft office 365": "microsoft 365",
@@ -141,7 +145,7 @@ BUSINESS_ANTIVIRUS_CHOICES = (
 
 
 def understood_query(query: str) -> str:
-    value = normalize(query)
+    value = " ".join(repair_mixed_script(word) for word in normalize(query).split())
     if value in PREFIX_ALIASES:
         return PREFIX_ALIASES[value]
     if value in EXACT_ALIASES:
@@ -183,6 +187,8 @@ def classify_intent(original: str, normalized: str) -> str:
         return "office"
     if "windows" in normalized.split():
         return "windows"
+    if normalized in {"по", "софт", "программное обеспечение", "software"}:
+        return "software"
     if normalized == "linux":
         return "linux"
     if "mdaemon" in normalized.split():
@@ -203,12 +209,20 @@ def search_terms(query: str) -> list[str]:
 def buyer_guidance(intent: str, matched_count: int) -> dict:
     if matched_count == 0:
         return {
-            "message": "Точного ответа не нашли. Ниже — примеры каталога; попробуйте один из понятных запросов.",
+            "message": "Попробуйте уточнить название или выбрать раздел каталога.",
             "actions": [
                 {"label": "Серверы", "query": "сервер"},
                 {"label": "Антивирус", "query": "антивирус для организации"},
                 {"label": "Astra Linux", "query": "Astra Linux"},
             ],
+        }
+    if intent == "software":
+        return {
+            "message": "Подборка программ из разных разделов каталога.",
+            "actions": [{"label": label, "query": query} for label, query in (
+                ("Офисные программы", "офис"), ("Антивирусы", "антивирус"),
+                ("Серверное ПО", "серверное ПО"), ("Операционные системы", "Linux"),
+            )],
         }
     if intent == "server_hardware":
         return {
@@ -256,6 +270,10 @@ class SearchEngine:
                     "SELECT term FROM vocabulary WHERE frequency >= 2 AND length(term) >= 4"
                 )
             }
+            vendors = db.execute(
+                "SELECT vendor, COUNT(DISTINCT product_key) FROM offers GROUP BY vendor"
+            ).fetchall()
+            self.lexicon = CatalogLexicon(self.vocabulary, vendors)
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.db_path)
@@ -290,6 +308,22 @@ class SearchEngine:
 
     @staticmethod
     def _fetch(db: sqlite3.Connection, terms: list[str], intent: str, mode: str) -> list[sqlite3.Row]:
+        if intent == "software":
+            return db.execute(
+                """
+                WITH choices AS (
+                    SELECT offers.*, ROW_NUMBER() OVER (
+                        PARTITION BY root_category ORDER BY id
+                    ) AS category_rank,
+                    COUNT(*) OVER (PARTITION BY root_category) AS category_size
+                    FROM offers
+                    WHERE product_type = 'софт' AND price > 0
+                      AND license_type IN ('Полная версия', 'Full')
+                      AND name NOT LIKE '%Сертификат%' AND name NOT LIKE '%сертификат%'
+                )
+                SELECT * FROM choices WHERE category_rank = 1 ORDER BY category_size DESC, root_category
+                """
+            ).fetchall()
         if not terms:
             return []
         expression = (" AND " if mode == "all" else " OR ").join(
@@ -341,6 +375,8 @@ class SearchEngine:
         score = 10 / (1 + math.log1p(rank))
         if query and query in name:
             score += 35
+        if query == vendor:
+            score += 45
         if name.startswith(query):
             score += 15
         if terms and all(term in name.split() for term in terms):
@@ -399,10 +435,12 @@ class SearchEngine:
             score += 25
 
         if not any(term in query for term in ("продление", "обновление", "поддержка", "переход")):
+            if row["license_type"] in {"Техподдержка", "Обновление", "Продление", "Миграция"}:
+                score -= 25
             if any(
                 term in name
                 for term in (
-                    "продление", "техподдержка", "техническая поддержка", "обновление",
+                    "продление", "техподдержка", "техническая поддержка", "технической поддержки", "обновление",
                     "переход", "cross grade", "cross-grade", "additional", "custom namespace",
                     "дополнительн", "сертификат на сопровождение", "расширение права",
                 )
@@ -454,6 +492,8 @@ class SearchEngine:
             )
         if intent == "server_software":
             return "серверное по" in category or "server" in name_words
+        if intent == "software":
+            return row["product_type"] == "софт"
         if intent == "kaspersky":
             return "лаборатория касперского" in vendor
         if intent == "linux":
@@ -462,9 +502,13 @@ class SearchEngine:
             return row["category"] == "Почтовые клиенты" and "server" in name_words
         if not terms:
             return False
+        if " ".join(terms) == vendor:
+            return True
         if len(terms) == 1:
-            return terms[0] in name_words or terms[0] in set(category.split())
-        return all(term in name_words for term in terms)
+            term = terms[0]
+            name_without_platform = re.sub(rf"\b(?:для|for|под) {re.escape(term)}\b", "", name)
+            return term in name_without_platform.split() or term in set(category.split())
+        return set(terms) <= name_words | set(vendor.split()) | set(category.split())
 
     @staticmethod
     def _card(db: sqlite3.Connection, row: sqlite3.Row, match_type: str, reason: str) -> dict:
@@ -558,11 +602,23 @@ class SearchEngine:
                 ).fetchone())
         return chosen[:4]
 
-    def search(self, raw_query: str, limit: int = 4) -> dict:
+    def search(self, raw_query: str, limit: int = 4, *, acronym_hints: bool = True) -> dict:
         limit = max(4, min(limit, 24))
         understood = understood_query(raw_query)
+        if understood == normalize(raw_query):
+            vendor = self.lexicon.exact_acronym(understood)
+            if vendor:
+                understood = understood_query(vendor)
+        lexical = " ".join(self.lexicon.transliterate(word) for word in understood.split())
+        if lexical != understood:
+            understood = understood_query(lexical)
         intent = classify_intent(raw_query, understood)
         terms = search_terms(understood)
+        if intent == "general" and len(terms) > 1:
+            specific_terms = [
+                term for term in terms if term not in {"программа", "программы", "утилита", "утилиты", "купить"}
+            ]
+            terms = specific_terms or terms
         if intent in RETRIEVAL_TERMS:
             terms = RETRIEVAL_TERMS[intent].copy()
         if intent == "server_hardware" and "сервер" in understood.split():
@@ -597,7 +653,7 @@ class SearchEngine:
 
             ranked = sorted(
                 (
-                    (self._score(row, corrected or understood, terms, intent, rank), row)
+                    ((-rank if intent == "software" else self._score(row, corrected or understood, terms, intent, rank)), row)
                     for rank, row in enumerate(by_id.values())
                 ),
                 key=lambda pair: (-pair[0], pair[1]["name"]),
@@ -785,6 +841,31 @@ class SearchEngine:
                     item["source_url"] = BACKUP_SOURCE
                     related.append(item)
 
+        guidance = buyer_guidance(intent, matched_count)
+        suggestions = []
+        if matched_count == 0 and acronym_hints:
+            suggestions = self.lexicon.acronym_suggestions(normalize(raw_query))
+            if suggestions:
+                guidance = {
+                    "message": "Возможно, вы имели в виду одного из производителей. Выберите вариант.",
+                    "actions": suggestions,
+                }
+                if len(suggestions) == 1:
+                    vendor = suggestions[0]["query"]
+                    if len(normalize(vendor).split()) > 1 and normalize(vendor) != normalize(raw_query):
+                        preview = self.search(vendor, acronym_hints=False)
+                        candidate_products = [
+                            {**item, "match_type": "alternative", "reason": f"Предложение {vendor} по возможному уточнению."}
+                            for item in preview["products"]
+                            if item["match_type"] in {"match", "variant"}
+                        ]
+                        if candidate_products:
+                            seen_ids = {item["id"] for item in candidate_products}
+                            products = (
+                                candidate_products + [item for item in products if item["id"] not in seen_ids]
+                            )[:limit]
+                            guidance["message"] = f"Возможно, вы имели в виду «{vendor}»."
+
         return {
             "query": raw_query,
             "understood_query": understood,
@@ -793,19 +874,42 @@ class SearchEngine:
             "matched_product_count": matched_count,
             "products": products,
             "related": related,
-            "guidance": buyer_guidance(intent, matched_count),
+            "guidance": guidance,
+            "query_suggestions": suggestions,
             "feed_date": self.metadata.get("feed_date"),
         }
 
     def suggest(self, query: str) -> list[dict]:
-        if len(normalize(query)) < 2:
+        normalized = normalize(query)
+        if len(normalized) < 2:
             return []
         result = self.search(query, limit=4)
-        return [
+        matches = [
             {"title": item["title"], "url": item["url"], "price": item["price"]}
-            for item in result["products"][:4]
+            for item in result["products"]
             if item["match_type"] in {"match", "variant"}
         ]
+        if matches or result["query_suggestions"]:
+            return matches
+
+        terms = search_terms(result["understood_query"])
+        if not terms:
+            return []
+        terms[-1] = self.lexicon.transliterate_prefix(terms[-1])
+        with self._connect() as db:
+            rows = self._fetch(db, terms, result["intent"], "all")
+
+        seen = set()
+        for row in rows:
+            if row["product_key"] in seen:
+                continue
+            if not all(any(word.startswith(term) for word in normalize(row["name"]).split()) for term in terms):
+                continue
+            seen.add(row["product_key"])
+            matches.append({"title": row["name"], "url": row["url"], "price": row["price"]})
+            if len(matches) == 4:
+                break
+        return matches
 
     def variants(self, product_key: str, selected: dict[str, str] | None = None) -> dict:
         """Return actual SKU options for one product family, without guessing the right license."""
