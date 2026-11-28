@@ -43,9 +43,46 @@ def main() -> None:
     )
     print(f"{'PASS' if server_valid else 'FAIL'} сервер: четыре серверные модели")
     failed += not server_valid
+
+    astra_key = engine.search("astra linux")["products"][0]["product_key"]
+    astra_options = engine.variants(astra_key)
+    astra_filtered = engine.variants(
+        astra_key,
+        {"purpose": "Рабочая станция", "license_type": "Полная версия", "duration": "12 мес."},
+    )
+    astra_valid = (
+        astra_options["total_variants"] > 1
+        and astra_filtered["matching_variants"] > 0
+        and all(
+            item["attributes"].get("purpose") == "Рабочая станция"
+            and item["attributes"].get("license_type") == "Полная версия"
+            and item["attributes"].get("duration") == "12 мес."
+            for item in astra_filtered["items"]
+        )
+    )
+    print(f"{'PASS' if astra_valid else 'FAIL'} Astra Linux: фильтры лицензии")
+    failed += not astra_valid
+
+    kaspersky_key = engine.search("kaspersky small office security")["products"][0]["product_key"]
+    renewal = engine.variants(kaspersky_key, {"license_type": "Продление"})
+    renewal_valid = (
+        renewal["matching_variants"] > 0
+        and bool(renewal["warning"])
+        and all(item["attributes"].get("license_type") == "Продление" for item in renewal["items"])
+    )
+    print(f"{'PASS' if renewal_valid else 'FAIL'} Kaspersky: продление отмечено отдельно")
+    failed += not renewal_valid
+    kaspersky_results = engine.search("kaspersky small office security")["products"][:4]
+    alternatives_valid = (
+        len(kaspersky_results) == 4
+        and all(item["category"] == "Антивирусы для организаций" for item in kaspersky_results)
+        and all(item["vendor"] == "PRO32" for item in kaspersky_results[1:])
+    )
+    print(f"{'PASS' if alternatives_valid else 'FAIL'} Kaspersky: альтернативы из категории защиты")
+    failed += not alternatives_valid
     if failed:
         raise SystemExit(f"{failed} checks failed")
-    print("All 11 checks passed")
+    print("All 14 checks passed")
 
 
 if __name__ == "__main__":

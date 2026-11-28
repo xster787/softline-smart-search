@@ -6,8 +6,85 @@ const grid = document.querySelector('#product-grid');
 const relatedSection = document.querySelector('#related-section');
 const relatedGrid = document.querySelector('#related-grid');
 const errorBox = document.querySelector('#error');
+const variantSection = document.querySelector('#variant-section');
+const variantFilters = document.querySelector('#variant-filters');
+const variantSummary = document.querySelector('#variant-summary');
+const variantWarning = document.querySelector('#variant-warning');
+const variantItems = document.querySelector('#variant-items');
+const variantSource = document.querySelector('#variant-source');
 const priceFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 let suggestionTimer;
+let currentProductKey = null;
+let currentVariantFilters = {};
+let variantRequestId = 0;
+let searchRequestId = 0;
+
+function variantWord(count) {
+  if (count % 10 === 1 && count % 100 !== 11) return 'вариант';
+  if ([2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100)) return 'варианта';
+  return 'вариантов';
+}
+
+async function loadVariants(productKey) {
+  const requestId = ++variantRequestId;
+  const selectedAtRequest = { ...currentVariantFilters };
+  const params = new URLSearchParams({ product_key: productKey, ...selectedAtRequest });
+  try {
+    const response = await fetch(`/api/variants?${params}`);
+    if (!response.ok) throw new Error('Варианты не загружены');
+    const data = await response.json();
+    if (currentProductKey !== productKey || requestId !== variantRequestId) return;
+    variantFilters.replaceChildren();
+    for (const facet of data.options) {
+      const label = text('label', '', 'variant-filter');
+      label.append(text('span', facet.label));
+      const select = document.createElement('select');
+      const any = document.createElement('option');
+      any.value = '';
+      any.textContent = 'Любой вариант';
+      select.append(any);
+      for (const value of facet.values) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = value;
+        select.append(option);
+      }
+      select.value = currentVariantFilters[facet.key] || '';
+      select.addEventListener('change', () => {
+        if (select.value) currentVariantFilters[facet.key] = select.value;
+        else delete currentVariantFilters[facet.key];
+        loadVariants(productKey);
+      });
+      label.append(select);
+      variantFilters.append(label);
+    }
+    const isFiltered = Object.keys(currentVariantFilters).length > 0;
+    variantSummary.textContent = isFiltered
+      ? `Подходят под выбранные параметры: ${data.matching_variants} ${variantWord(data.matching_variants)}. Уточните остальные поля, если вариантов много.`
+      : `В каталоге ${data.total_variants} ${variantWord(data.total_variants)}. Выберите хотя бы один параметр, чтобы увидеть конкретные лицензии.`;
+    variantWarning.hidden = !data.warning;
+    variantWarning.textContent = data.warning || '';
+    variantItems.replaceChildren(...data.items.map(item => {
+      const row = text('div', '', 'variant-item');
+      const info = text('div', '');
+      info.append(text('div', item.title, 'variant-item-title'));
+      info.append(text('div', Object.values(item.attributes).join(' · '), 'variant-item-attrs'));
+      const action = text('div', '');
+      action.append(text('div', `${priceFormat.format(item.price)} ₽`, 'variant-item-price'));
+      const link = text('a', 'Открыть SKU ↗');
+      link.href = item.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      action.append(link);
+      row.append(info, action);
+      return row;
+    }));
+    variantSource.hidden = !data.source_url;
+    if (data.source_url) variantSource.href = data.source_url;
+  } catch (_) {
+    if (currentProductKey === productKey && requestId === variantRequestId) variantSection.hidden = true;
+  }
+}
 
 function text(tag, value, className) {
   const node = document.createElement(tag);
@@ -28,7 +105,7 @@ function card(item) {
     image.append(img);
   }
   node.append(image);
-  const badge = text('div', item.match_type === 'related' ? 'Дополнить решение' : item.match_type === 'alternative' ? 'Другой товар по теме' : 'Подходит под запрос', `card-badge ${item.match_type}`);
+  const badge = text('div', item.match_type === 'related' ? 'Дополнить решение' : item.match_type === 'catalog' ? 'Пример из каталога' : item.match_type === 'alternative' ? 'Альтернативный товар' : 'Подходит под запрос', `card-badge ${item.match_type}`);
   node.append(badge, text('h3', item.title), text('div', item.category, 'card-category'), text('p', item.reason, 'card-reason'), text('div', '', 'card-spacer'), text('div', `${priceFormat.format(item.price)} ₽`, 'card-price'));
   if (item.variant_count > 1) node.append(text('div', `${item.variant_count} вариантов в каталоге`, 'card-variants'));
   const links = text('div', '', 'card-links');
@@ -51,6 +128,7 @@ function card(item) {
 async function runSearch(query) {
   const q = query.trim();
   if (!q) return;
+  const requestId = ++searchRequestId;
   input.value = q;
   suggestions.hidden = true;
   errorBox.hidden = true;
@@ -59,18 +137,31 @@ async function runSearch(query) {
     const response = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
     if (!response.ok) throw new Error('Не удалось выполнить поиск');
     const data = await response.json();
+    if (requestId !== searchRequestId) return;
     document.querySelector('#results-title').textContent = `По запросу «${q}»`;
     document.querySelector('#interpretation').textContent = data.understood_query !== q.toLowerCase() ? `Поняли как: «${data.understood_query}»` : `Показано подходящих товаров: ${data.matched_product_count}`;
     document.querySelector('#feed-date').textContent = data.feed_date ? `Снимок каталога: ${data.feed_date}` : '';
     const note = document.querySelector('#intent-note');
     note.hidden = data.intent !== 'server_hardware' && data.intent !== 'server_software';
-    if (!note.hidden) note.textContent = data.intent === 'server_hardware' ? 'Показываем серверное оборудование. Для программ попробуйте «серверное ПО».' : 'Показываем программы для серверов. Для оборудования попробуйте «сервер».';
+    if (!note.hidden) {
+      const hardware = data.intent === 'server_hardware';
+      const switchButton = text('button', hardware ? 'Показать серверное ПО →' : 'Показать оборудование →');
+      switchButton.type = 'button';
+      switchButton.addEventListener('click', () => runSearch(hardware ? 'серверное ПО' : 'сервер'));
+      note.replaceChildren(text('span', hardware ? 'Поняли запрос как серверное оборудование.' : 'Поняли запрос как программное обеспечение для серверов.'), switchButton);
+    }
     grid.replaceChildren(...data.products.map(card));
     relatedGrid.replaceChildren(...data.related.map(card));
     results.hidden = false;
     relatedSection.hidden = !data.related.length;
+    const first = data.products[0];
+    currentProductKey = first?.match_type === 'match' && first.variant_count > 1 ? first.product_key : null;
+    currentVariantFilters = {};
+    variantSection.hidden = !currentProductKey;
+    if (currentProductKey) loadVariants(currentProductKey);
     results.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
+    if (requestId !== searchRequestId) return;
     errorBox.textContent = error.message;
     errorBox.hidden = false;
   }

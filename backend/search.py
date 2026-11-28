@@ -34,6 +34,16 @@ BACKUP_SOURCE = (
     "https://docs.cyberprotect.ru/ru-RU/CyberBackup/19.0/user/"
     "supported-operating-systems-and-environments.html"
 )
+VARIANT_FACETS = (
+    ("purpose", "Назначение"),
+    ("license_type", "Тип лицензии"),
+    ("duration", "Срок действия"),
+    ("organization_type", "Тип организации"),
+    ("certification", "Сертификация"),
+    ("architecture", "Архитектура"),
+    ("support_type", "Техподдержка"),
+)
+EMPTY_FACET_VALUES = {"", "не определено", "другое или отсутствует", "другое"}
 
 
 def understood_query(query: str) -> str:
@@ -61,6 +71,8 @@ def classify_intent(original: str, normalized: str) -> str:
         return "cryptopro_csp"
     if "кибер бэкап" in normalized:
         return "cyber_backup"
+    if "kaspersky small office security" in normalized:
+        return "small_office_security"
     if "microsoft office" in normalized:
         return "office"
     if normalized == "microsoft 365 family":
@@ -156,6 +168,8 @@ class SearchEngine:
             score += 45
         elif intent == "cyber_backup" and "кибер бэкап" in name:
             score += 30
+        elif intent == "small_office_security" and name.startswith("kaspersky small office security"):
+            score += 50
 
         if "новая лицензия" in name or "основная лицензия" in name:
             score += 25
@@ -186,6 +200,10 @@ class SearchEngine:
             return "криптопро" in vendor and name.startswith("криптопро csp 5")
         if intent == "cyber_backup":
             return "киберпротект" in vendor and "кибер бэкап" in name
+        if intent == "small_office_security":
+            return "лаборатория касперского" in vendor and name.startswith(
+                "kaspersky small office security"
+            )
         if intent == "server_hardware":
             return row["category"] == "Rack-серверы" and (
                 name.startswith("rack сервер") or name.startswith("сервер ")
@@ -284,22 +302,76 @@ class SearchEngine:
             if len(unique) < limit:
                 add_rows(primary=False, max_per_vendor=limit)
 
+            fallback_reasons: dict[str, str] = {}
+            if intent == "astra_linux" and matched_count < 4:
+                # Curated, feed-backed OS alternatives: never present apps that merely
+                # mention Astra Linux as another operating system.
+                alternatives = db.execute(
+                    "SELECT * FROM offers WHERE vendor = 'BaseALT' "
+                    "AND license_type = 'Полная версия' "
+                    "AND (name LIKE 'BaseALT Альт СП Рабочая станция%' "
+                    "OR name LIKE 'BaseALT Альт Рабочая станция%' "
+                    "OR name LIKE 'BaseALT Альт Сервер%') "
+                    "ORDER BY CASE "
+                    "WHEN name LIKE 'BaseALT Альт СП Рабочая станция%' THEN 0 "
+                    "WHEN name LIKE 'BaseALT Альт Рабочая станция%' THEN 1 ELSE 2 END, id"
+                )
+                # Replace weaker text matches, while keeping the exact Astra result.
+                unique = unique[:matched_count]
+                seen = {row["product_key"] for row in unique}
+                for row in alternatives:
+                    if row["product_key"] in seen:
+                        continue
+                    unique.append(row)
+                    seen.add(row["product_key"])
+                    fallback_reasons[row["product_key"]] = (
+                        "Альтернативная российская ОС; проверьте назначение, "
+                        "сертификацию и условия лицензии"
+                    )
+                    if len(unique) >= 4:
+                        break
+            elif intent == "small_office_security" and matched_count < 4:
+                alternatives = db.execute(
+                    "SELECT * FROM offers WHERE vendor = 'PRO32' "
+                    "AND license_type = 'Полная версия' "
+                    "AND (name LIKE 'PRO32 Office Security Base%' "
+                    "OR name LIKE 'PRO32 Endpoint Security Standard%' "
+                    "OR name LIKE 'PRO32 Endpoint Security Advanced%') "
+                    "ORDER BY CASE "
+                    "WHEN name LIKE 'PRO32 Office Security Base%' THEN 0 "
+                    "WHEN name LIKE 'PRO32 Endpoint Security Standard%' THEN 1 ELSE 2 END, id"
+                )
+                unique = unique[:matched_count]
+                seen = {row["product_key"] for row in unique}
+                for row in alternatives:
+                    if row["product_key"] in seen:
+                        continue
+                    unique.append(row)
+                    seen.add(row["product_key"])
+                    fallback_reasons[row["product_key"]] = (
+                        "Альтернативная защита для организаций; проверьте масштаб "
+                        "и состав лицензии"
+                    )
+                    if len(unique) >= 4:
+                        break
+
             if len(unique) < 4:
                 category = unique[0]["category"] if unique else None
                 root_category = unique[0]["root_category"] if unique else None
                 extras_queries = []
                 if category:
-                    extras_queries.append(("SELECT * FROM offers WHERE category = ? LIMIT 1000", category))
+                    extras_queries.append(("SELECT * FROM offers WHERE category = ? LIMIT 1000", category, "Другой товар той же категории; проверьте применимость"))
                 if root_category:
-                    extras_queries.append(("SELECT * FROM offers WHERE root_category = ? LIMIT 1000", root_category))
-                extras_queries.append(("SELECT * FROM offers ORDER BY id DESC LIMIT 1000", None))
-                for sql, value in extras_queries:
+                    extras_queries.append(("SELECT * FROM offers WHERE root_category = ? LIMIT 1000", root_category, "Другой товар раздела каталога; проверьте применимость"))
+                extras_queries.append(("SELECT * FROM offers ORDER BY id DESC LIMIT 1000", None, "Другой товар каталога; связь с запросом не установлена"))
+                for sql, value, reason in extras_queries:
                     extras = db.execute(sql, (value,)) if value else db.execute(sql)
                     for row in extras:
                         if row["product_key"] in seen or row["name"].startswith("Рабочая станция"):
                             continue
                         seen.add(row["product_key"])
                         unique.append(row)
+                        fallback_reasons[row["product_key"]] = reason
                         if len(unique) >= 4:
                             break
                     if len(unique) >= 4:
@@ -309,10 +381,16 @@ class SearchEngine:
                 self._card(
                     db,
                     row,
-                    "match" if index < matched_count else "alternative",
+                    "match" if index < matched_count else (
+                        "catalog" if fallback_reasons.get(row["product_key"], "").startswith("Другой товар каталога")
+                        else "alternative"
+                    ),
                     "Совпадение с запросом и категорией"
                     if index < matched_count
-                    else "Другой доступный товар по теме; проверьте параметры",
+                    else fallback_reasons.get(
+                        row["product_key"],
+                        "Текстовое совпадение; проверьте, подходит ли товар к задаче",
+                    ),
                 )
                 for index, row in enumerate(unique)
             ]
@@ -355,6 +433,73 @@ class SearchEngine:
             for item in result["products"][:4]
             if item["match_type"] == "match"
         ]
+
+    def variants(self, product_key: str, selected: dict[str, str] | None = None) -> dict:
+        """Return actual SKU options for one product family, without guessing the right license."""
+        selected = selected or {}
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM offers WHERE product_key = ? ORDER BY id", (product_key,)
+            ).fetchall()
+            if not rows:
+                return {"error": "Продукт не найден", "options": [], "items": []}
+
+            options = []
+            for field, label in VARIANT_FACETS:
+                values = sorted(
+                    {
+                        row[field]
+                        for row in rows
+                        if normalize(row[field]) not in EMPTY_FACET_VALUES
+                    }
+                )
+                if len(values) > 1:
+                    options.append({"key": field, "label": label, "values": values})
+
+            valid_fields = {field for field, _ in VARIANT_FACETS}
+            active = {key: value for key, value in selected.items() if key in valid_fields and value}
+            filtered = [
+                row
+                for row in rows
+                if all(row[key] == value for key, value in active.items())
+            ]
+            items = [
+                {
+                    "id": row["id"],
+                    "title": row["name"],
+                    "url": row["url"],
+                    "price": row["price"],
+                    "attributes": {
+                        field: row[field]
+                        for field, _ in VARIANT_FACETS
+                        if normalize(row[field]) not in EMPTY_FACET_VALUES
+                    },
+                }
+                for row in filtered[:6]
+            ] if active else []
+            warning = None
+            if active.get("license_type", "").casefold() in {
+                "продление", "техподдержка", "обновление", "перекрестное обновление", "миграция"
+            }:
+                warning = (
+                    "Для этого типа поставки может потребоваться действующая лицензия "
+                    "или право на переход. Проверьте условия перед покупкой."
+                )
+            source_url = (
+                "https://store.softline.ru/astralinux/astra-linux-special-edition/"
+                if rows[0]["vendor"] == "Группа Астра" and "astra linux" in normalize(rows[0]["name"])
+                else None
+            )
+            return {
+                "product_key": product_key,
+                "total_variants": len(rows),
+                "matching_variants": len(filtered),
+                "options": options,
+                "selected": active,
+                "items": items,
+                "warning": warning,
+                "source_url": source_url,
+            }
 
 
 if __name__ == "__main__":

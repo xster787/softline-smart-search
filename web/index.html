@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Умный поиск · Softline Store</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/variants.css">
+  <link rel="stylesheet" href="/intent.css">
 </head>
 <body>
   <header class="topbar">
@@ -30,6 +32,16 @@
       <div class="section-head"><div><div class="eyebrow">Результаты</div><h2 id="results-title"></h2><p id="interpretation"></p></div><div id="feed-date" class="feed-date"></div></div>
       <div id="intent-note" class="intent-note" hidden></div>
       <div id="product-grid" class="product-grid"></div>
+      <div id="variant-section" class="variant-section" hidden>
+        <div class="eyebrow">Точная комплектация</div>
+        <h3>Подберите нужную лицензию</h3>
+        <p>У одного продукта могут отличаться назначение, тип поставки и срок. Уточните параметры перед переходом к покупке.</p>
+        <div id="variant-filters" class="variant-filters"></div>
+        <div id="variant-summary" class="variant-summary"></div>
+        <div id="variant-warning" class="variant-warning" hidden></div>
+        <div id="variant-items" class="variant-items"></div>
+        <a id="variant-source" class="variant-source" href="#" target="_blank" rel="noopener noreferrer" hidden>Как выбрать лицензию на сайте Softline ↗</a>
+      </div>
     </section>
     <section id="related-section" class="related-section" hidden>
       <div class="section-head"><div><div class="eyebrow">Дополнить решение</div><h2>Может пригодиться вместе</h2><p>Рекомендации основаны на каталоге и проверяемых источниках.</p></div></div>

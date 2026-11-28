@@ -50,6 +50,16 @@ class Handler(SimpleHTTPRequestHandler):
             query = params.get("q", [""])[0].strip()[:100]
             self.send_json(self.engine.suggest(query))
             return
+        if parsed.path == "/api/variants":
+            product_key = params.get("product_key", [""])[0][:200]
+            selected = {
+                key: values[0][:200]
+                for key, values in params.items()
+                if key != "product_key" and values
+            }
+            data = self.engine.variants(product_key, selected)
+            self.send_json(data, 404 if "error" in data else 200)
+            return
         if parsed.path == "/api/health":
             self.send_json({"status": "ok", "catalog": self.engine.metadata})
             return

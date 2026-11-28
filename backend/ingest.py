@@ -48,6 +48,11 @@ def build_index(feed_path: Path, db_path: Path) -> int:
             product_type TEXT NOT NULL,
             license_type TEXT NOT NULL,
             duration TEXT NOT NULL,
+            purpose TEXT NOT NULL,
+            organization_type TEXT NOT NULL,
+            certification TEXT NOT NULL,
+            architecture TEXT NOT NULL,
+            support_type TEXT NOT NULL,
             picture TEXT NOT NULL
         );
         CREATE VIRTUAL TABLE offer_fts USING fts5(
@@ -81,7 +86,7 @@ def build_index(feed_path: Path, db_path: Path) -> int:
         if not batch:
             return
         db.executemany(
-            "INSERT INTO offers VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO offers VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             batch,
         )
         db.executemany(
@@ -155,6 +160,11 @@ def build_index(feed_path: Path, db_path: Path) -> int:
                 parameters.get("Тип продукта", ""),
                 parameters.get("Тип лицензии", ""),
                 parameters.get("Срок действия", ""),
+                parameters.get("Назначение", ""),
+                parameters.get("Тип организации", ""),
+                parameters.get("Сертификаты и стандарты", ""),
+                parameters.get("Совместимая архитектура/платформа", ""),
+                parameters.get("Тип техподдержки", ""),
                 (element.findtext("picture") or "").strip(),
             )
             batch.append(row)
