@@ -1,0 +1,23 @@
+# Source materials supplied for the hackathon stay local.
+/*.xml
+/*.xlsx
+/*.pdf
+/*.gz
+/data/
+/models/
+
+# Local configuration and generated files.
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.py[cod]
+*.log
+.DS_Store
+node_modules/
+dist/
+build/
