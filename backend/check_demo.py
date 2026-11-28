@@ -225,7 +225,7 @@ def main() -> None:
         )
     )
 
-    for query in ("Linux", "линукс", "линукса", "линуксс"):
+    for query in ("Linux", "линукс", "линукса", "линуксс", "линух"):
         result = engine.search(query)
         quality_cases[query] = (
             len({item["id"] for item in result["products"]}) == 4
@@ -275,6 +275,8 @@ def main() -> None:
             and result["matched_product_count"] == 0
             and len({item["id"] for item in result["products"]}) == 4
             and result["query_suggestions"][0]["query"] == "МТС Линк"
+            and result["products"][0]["vendor"] == "МТС Линк"
+            and result["products"][0]["match_type"] == "alternative"
         )
     quality_cases["Латинская аббревиатура из названия производителя"] = (
         engine.search("MTS")["products"][0]["vendor"] == "МТС Линк"
@@ -295,6 +297,17 @@ def main() -> None:
         engine.search("криптопро")["products"][0]["license_type"] == "Полная версия"
     )
 
+    for query in ("Astra", "астра", "Linux"):
+        recommendation = engine.search(query)["related"]
+        quality_cases[f"{query}: сопутствующее предложение к Astra Linux"] = (
+            bool(recommendation)
+            and recommendation[0]["title"].startswith("КриптоПро CSP для Astra Linux SE")
+            and bool(recommendation[0]["source_url"])
+        )
+    quality_cases["KTM: без подмены аббревиатуры"] = (
+        not engine.search("KTM")["query_suggestions"]
+    )
+
     for label, valid in quality_cases.items():
         print(f"{'PASS' if valid else 'FAIL'} {label}")
         failed += not valid
@@ -311,7 +324,7 @@ def main() -> None:
     failed += not related_valid
     if failed:
         raise SystemExit(f"{failed} checks failed")
-    print("All 83 checks passed")
+    print("All 88 checks passed")
 
 
 if __name__ == "__main__":

@@ -154,6 +154,7 @@ main { width: 100%; max-width: 1180px; flex: 1; margin: auto; padding: 0 24px 48
 .feed-date { margin-top: 5px; font-size: 12px; }
 .results, .related-section { margin-bottom: 28px; }
 .product-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.related-shortcut { display: inline-block; margin-bottom: 12px; font-size: 14px; font-weight: 650; }
 .related-section .product-grid { grid-template-columns: minmax(0, 560px); }
 .card {
   background: var(--surface);

@@ -214,6 +214,7 @@ async function runSearch(query) {
     relatedGrid.replaceChildren(...data.related.map(card));
     results.hidden = false;
     relatedSection.hidden = !data.related.length;
+    document.querySelector('#related-shortcut').hidden = relatedSection.hidden;
     const first = data.products[0];
     currentProductKey = first?.match_type === 'match' && first.variant_count > 1 ? first.product_key : null;
     currentVariantFilters = {};

@@ -29,6 +29,7 @@ ALIASES = {
     "касперский малый офис": "kaspersky small office security",
     "касперский": "kaspersky",
     "линукс": "linux",
+    "линух": "linux",
     "линукса": "linux",
     "касперского": "kaspersky",
     "касперски": "kaspersky",
@@ -46,6 +47,7 @@ ALIASES = {
     "сканер вс": "сканер вс",
 }
 EXACT_ALIASES = {
+    "astra": "astra linux",
     "365": "microsoft 365 family",
     "мтс": "мтс линк",
     "офис": "microsoft office",
@@ -805,7 +807,8 @@ class SearchEngine:
             ]
 
             related: list[dict] = []
-            if intent == "astra_linux":
+            first = products[0] if matched_count else None
+            if first and first["vendor"] == "Группа Астра" and normalize(first["title"]).startswith("astra linux"):
                 crypto = db.execute(
                     "SELECT * FROM offers WHERE vendor = 'КриптоПро' "
                     "AND name LIKE 'КриптоПро CSP для Astra Linux SE%' "
@@ -850,21 +853,23 @@ class SearchEngine:
                     "message": "Возможно, вы имели в виду одного из производителей. Выберите вариант.",
                     "actions": suggestions,
                 }
-                if len(suggestions) == 1:
-                    vendor = suggestions[0]["query"]
-                    if len(normalize(vendor).split()) > 1 and normalize(vendor) != normalize(raw_query):
-                        preview = self.search(vendor, acronym_hints=False)
-                        candidate_products = [
-                            {**item, "match_type": "alternative", "reason": f"Предложение {vendor} по возможному уточнению."}
-                            for item in preview["products"]
-                            if item["match_type"] in {"match", "variant"}
-                        ]
-                        if candidate_products:
-                            seen_ids = {item["id"] for item in candidate_products}
-                            products = (
-                                candidate_products + [item for item in products if item["id"] not in seen_ids]
-                            )[:limit]
-                            guidance["message"] = f"Возможно, вы имели в виду «{vendor}»."
+                vendor = suggestions[0]["query"]
+                if len(normalize(vendor).split()) > 1 and normalize(vendor) != normalize(raw_query):
+                    preview = self.search(vendor, acronym_hints=False)
+                    candidate_products = [
+                        {**item, "match_type": "alternative", "reason": f"Предложение {vendor} по возможному уточнению."}
+                        for item in preview["products"]
+                        if item["match_type"] in {"match", "variant"}
+                    ]
+                    if candidate_products:
+                        seen_ids = {item["id"] for item in candidate_products}
+                        products = (
+                            candidate_products + [item for item in products if item["id"] not in seen_ids]
+                        )[:limit]
+                        guidance["message"] = (
+                            f"Сначала показаны предложения «{vendor}». Уточните производителя."
+                            if len(suggestions) > 1 else f"Возможно, вы имели в виду «{vendor}»."
+                        )
 
         return {
             "query": raw_query,
